@@ -18,7 +18,7 @@ struct Loudness {
 
     /// Noise reduction and amplification. When off, the sound is the original. Switching fades over a few hundredths of a
     /// second, so it does not click in a recording.
-    var isOn = true
+    var isOn = false
 
     private static let boost: Float = 6.31                       // +16 dB, with a limiter at -1 dBFS
     private static let fade: Float = 1 - exp(-1 / (0.02 * 48000))
@@ -27,8 +27,8 @@ struct Loudness {
     private let denoisers = (Denoiser(), Denoiser())
     private var delayed = [(Float, Float)](repeating: (0, 0), count: Denoiser.size)   // original sound, in step with the cleaned one
     private var position = 0
-    private var cleaned: Float = 1                               // share of the cleaned sound
-    private var gain = Loudness.boost, ceiling: Float = 0.89
+    private var cleaned: Float = 0                               // share of the cleaned sound
+    private var gain: Float = 1, ceiling: Float = 1
     private var reduction: Float = 1
     private var power: (Float, Float) = (0, 0)                   // long-term, per channel
     private var spread: (Float, Float) = (0, 0)                  // share of the other channel in left, right

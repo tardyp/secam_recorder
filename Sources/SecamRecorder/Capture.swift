@@ -24,7 +24,7 @@ final class Capture: NSObject {
     private var lastPicture = Date()
 
     /// Applies to both the live and the recorded sound; safe to change while recording.
-    var isBoostOn = true { didSet { let on = isBoostOn; queue.async { self.loudness.isOn = on } } }
+    var isBoostOn = false { didSet { let on = isBoostOn; queue.async { self.loudness.isOn = on } } }
     var isSoundOn = true { didSet { queue.async { self.speaker.isOn = self.isSoundOn } } }
 
     override init() {

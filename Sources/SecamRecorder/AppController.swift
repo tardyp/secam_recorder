@@ -168,7 +168,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         soundBox.state = .on
         soundBox.target = self
         soundBox.action = #selector(toggleSound)
-        boostBox.state = .on
+        boostBox.state = .off
         boostBox.toolTip = "Renforce le son et réduit le souffle, à l'écoute et dans la vidéo enregistrée"
         boostBox.target = self
         boostBox.action = #selector(toggleBoost)
