@@ -1,0 +1,127 @@
+<p align="center"><img src="Resources/AppIcon.svg" width="128" alt=""></p>
+
+# Magnétoscope SECAM
+
+Numérise en **couleur** les cassettes VHS françaises (SECAM) sur Mac, avec un adaptateur USB bon marché prévu seulement pour le PAL et le NTSC.
+
+Ces adaptateurs « EasyCAP » récents, à puce MacroSilicon MS2107 ou MS2106E, donnent avec une cassette SECAM une image grise ou couverte de parasites colorés. Pourtant, la couleur n'est pas perdue : elle est encore cachée dans les données envoyées au Mac. Cette application la retrouve par calcul, en direct.
+
+## Utilisation
+
+1. Branchez le magnétoscope sur l'adaptateur (prise jaune pour l'image, rouge et blanche pour le son), et l'adaptateur sur le Mac.
+2. Ouvrez **Magnétoscope SECAM** et mettez la cassette en lecture : l'image apparaît en couleur.
+3. Cliquez sur **● Enregistrer**.
+4. À la fin, cliquez sur **■ Arrêter** et donnez un titre.
+
+La vidéo est rangée dans votre dossier **Vidéos** (`~/Movies`). Le bouton **Mes vidéos** l'ouvre.
+
+- **Pour ne rien manquer du début**, cliquez sur Enregistrer *avant* de lancer la cassette : l'enregistrement démarre à la première image reçue. Si le magnétoscope affiche un menu ou de la neige, cela compte déjà comme une image.
+- **Son** coupe seulement le haut-parleur du Mac, pas le son enregistré.
+- Un titre déjà utilisé n'écrase rien : la nouvelle vidéo s'appelle « Noël 2 ».
+- Comptez environ **2,8 Go par heure**. Le Mac ne se met pas en veille pendant l'enregistrement.
+- Fermez QuickTime et les autres logiciels qui utilisent l'adaptateur.
+
+## Installation
+
+Il faut macOS 10.15 (Catalina) ou plus récent, sur Mac Intel ou Apple Silicon.
+
+1. Téléchargez `MagnetoscopeSECAM.zip` depuis la page [Releases](https://github.com/tardyp/secam_recorder/releases/latest) et ouvrez-le.
+2. Glissez l'application dans le dossier **Applications**.
+3. La première fois, faites un **clic droit** sur l'application, puis **Ouvrir**. L'application n'est pas signée par un compte développeur Apple, donc macOS demande une confirmation. Depuis macOS 15, il faut passer par *Réglages Système › Confidentialité et sécurité › Ouvrir quand même*.
+4. Autorisez l'accès à l'**appareil photo** et au **microphone** : c'est ainsi que macOS désigne l'image et le son de l'adaptateur.
+
+### Mon adaptateur est-il compatible ?
+
+Dans *Informations système › USB*, l'adaptateur doit avoir l'identifiant de vendeur `0x534d` et l'identifiant de produit `0x0021`. L'application a été mise au point avec un seul modèle (version 21.01). Les anciens MS2106 portent le même identifiant, mais n'ont pas été essayés.
+
+## Comment ça marche
+
+### Le problème
+
+PAL et SECAM ont le même nombre de lignes (625) et d'images par seconde (25). Un décodeur PAL affiche donc correctement le noir et blanc d'une cassette SECAM. C'est la couleur qui diffère :
+
+| | PAL | SECAM |
+|---|---|---|
+| Modulation | amplitude et phase | **fréquence (FM)** |
+| Par ligne | les deux composantes de couleur | **une seule**, en alternance : Db, puis Dr |
+| Sous-porteuse | 4,43361875 MHz | 4,250 MHz (Db) et 4,40625 MHz (Dr) |
+
+### L'idée
+
+Pour décoder le PAL, la puce multiplie le signal de couleur par son oscillateur à 4,43 MHz, en cosinus et en sinus. Elle obtient les composantes U et V.
+
+Avec du SECAM, U et V n'ont aucun sens comme couleurs. En revanche, le nombre complexe `U + jV` est exactement la **sous-porteuse FM ramenée près de 0 Hz**. C'est le principe d'une radio logicielle : la puce sert de tuner et le Mac fait la démodulation.
+
+Il faut pour cela le mode **non compressé** 720×576 de l'adaptateur (YUV 4:2:2), car la compression MJPEG abîmerait ce signal.
+
+### Les étapes
+
+```mermaid
+flowchart TD
+    A[Image brute 720×576<br>YUV 4:2:2] --> B[1. Retrouver les vraies lignes]
+    B --> C[2. Égaliser U et V<br>et filtrer en cloche]
+    C --> D[3. Démoduler la FM]
+    D --> E[4. Identifier Db et Dr<br>et le signe de V]
+    E --> F[5. Désaccentuer et nettoyer]
+    F --> G[6. Recomposer l'image]
+    B -->|luminance| G
+    G --> H[Aperçu en direct]
+    G --> I[Fichier H.264 + AAC]
+```
+
+**1. Retrouver les vraies lignes.** L'adaptateur n'envoie qu'une trame sur deux, soit environ 275 lignes utiles, étirées à 576 par interpolation linéaire. Chaque ligne reçue est donc un mélange de deux lignes voisines, l'une Db et l'autre Dr. Comme il y a deux fois plus d'équations que d'inconnues, on inverse ce mélange par moindres carrés (matrice tridiagonale). Le pas est de 0,47675 ligne. Le décalage dépend de la trame envoyée, et l'adaptateur en change parfois en cours de route : il est donc vérifié à chaque image.
+
+**2. Égaliser et filtrer.** La puce n'applique pas le même gain à U et à V (rapport mesuré : 1,4456). On le corrige, puis on applique le filtre « en cloche » de tout récepteur SECAM, centré sur 4,286 MHz.
+
+**3. Démoduler.** La fréquence est la vitesse de rotation de `z = U + jV` d'un échantillon au suivant, à 6,75 MHz :
+
+$$f[n] = \frac{6{,}75}{2\pi}\,\arg\left(z[n]\,\overline{z[n-1]}\right) \text{ MHz}$$
+
+On en déduit $D_b = (f - 4{,}250)/0{,}230$ et $D_r = (f - 4{,}40625)/0{,}280$, avec $f$ ramenée à sa valeur absolue.
+
+**4. Identifier les lignes.** En PAL, V est inversé une ligne sur deux. La puce applique cette inversion à l'aveugle et en perd parfois le rythme au milieu d'une image, ce qui rendrait le bas de l'image tout bleu. Pour chaque ligne, on calcule la vraisemblance de chaque cas (Db ou Dr, V inversé ou non), puis un algorithme de **Viterbi** choisit la suite la plus cohérente sur toute l'image.
+
+**5. Nettoyer.** On applique la désaccentuation du standard SECAM (85 kHz / 255 kHz). Les parasites typiques de la FM sont remplacés par la médiane des lignes voisines de même composante.
+
+**6. Recomposer.** Comme dans un téléviseur SECAM, chaque ligne reprend la composante manquante de ses voisines. La luminance est filtrée au-dessus de 3,4 MHz pour retirer le reste de sous-porteuse.
+
+Sur un MacBook Pro à Core i5-4278U, le décodage prend environ 9 ms par image, pour 40 ms disponibles.
+
+### Format d'enregistrement
+
+| Réglage | Valeur | Raison |
+|---|---|---|
+| Vidéo | H.264 High, 6 Mbit/s | large pour cette définition : le bruit d'une VHS se compresse mal |
+| Image | 720×576, pixels 16:15, 25 i/s | affichée en 4:3 ; pas de désentrelacement à faire |
+| Couleur | BT.601, primaires EBU | celles de la télévision européenne |
+| Son | AAC stéréo, 192 kbit/s, 48 kHz | |
+| Fichier | `.mov` écrit par fragments de 10 s | reste lisible même après une coupure de courant |
+
+### Limites
+
+- L'adaptateur n'envoie que 25 trames par seconde sur 50 : la définition verticale est réduite de moitié et les mouvements sont un peu moins fluides qu'à la télévision.
+- Il reste un peu de bruit de couleur, surtout dans les zones sombres.
+- L'application suppose que la cassette est en SECAM. Les couleurs d'une cassette PAL ou NTSC seraient fausses : pour celles-ci, QuickTime suffit.
+
+## Compiler
+
+Avec Xcode installé :
+
+```sh
+./scripts/build_app.sh
+```
+
+L'application est créée dans `dist/`.
+
+| Fichier | Rôle |
+|---|---|
+| `Decoder.swift` | décodage SECAM |
+| `Capture.swift` | adaptateur USB et distribution des images |
+| `Recording.swift` | écriture du fichier |
+| `MonitorView.swift` | aperçu en direct |
+| `Library.swift` | noms des fichiers |
+| `AppController.swift` | fenêtre et boutons |
+
+## Remerciements
+
+Les travaux de [BertoldVdb/ms-tools](https://github.com/BertoldVdb/ms-tools), [alexbsys/macrosilicon_ms2107_research](https://github.com/alexbsys/macrosilicon_ms2107_research) et [kraln/macrosilicon_firmware](https://github.com/kraln/macrosilicon_firmware) ont aidé à comprendre la puce.
