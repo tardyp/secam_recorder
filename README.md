@@ -94,7 +94,7 @@ La puce annonce au Mac un son **mono à 96 kHz**, alors qu'elle envoie du **sté
 
 L'application lit donc les échantillons bruts et sépare les deux voies. Si l'une est silencieuse, l'autre est copiée des deux côtés. Le bouton **Son amplifié** fait ensuite deux choses :
 
-- **Réduire le souffle.** Le son est découpé en 512 bandes de fréquence. La parole et la musique vont et viennent dans chaque bande, alors que le souffle ne s'arrête jamais : le niveau le plus bas des 4 dernières secondes donne donc celui du souffle. Les bandes qui en sont proches sont atténuées, de 18 dB au plus (filtre de Wiener).
+- **Réduire le souffle.** Le son est découpé en 20 bandes de fréquence. La parole et la musique vont et viennent dans chaque bande, alors que le souffle ne s'arrête jamais : le niveau le plus bas des 4 dernières secondes donne donc celui du souffle. Les bandes qui en sont proches sont atténuées : de 8 dB au plus dans la zone des voix, et jusqu'à 20 dB au-dessus de 10 kHz, où une VHS ne contient presque que du souffle. Les bandes sont larges, comme celles de l'oreille : un découpage plus fin supprime plus de souffle, mais donne aux voix un son de « tunnel métallique ».
 - **Amplifier** de 16 dB, avec un limiteur contre la saturation.
 
 ### Format d'enregistrement
