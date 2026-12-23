@@ -45,7 +45,11 @@ final class Recording {
     }
 
     func append(video pixels: CVPixelBuffer, at time: CMTime) throws {
-        if start == nil { writer.startSession(atSourceTime: time); start = time }
+        if start == nil {
+            writer.startSession(atSourceTime: time)
+            start = time
+            pendingAudio.removeAll { CMSampleBufferGetPresentationTimeStamp($0) < time }
+        }
         seconds = (time - start!).seconds
         if pendingVideo.count < 50 { pendingVideo.append((pixels, time)) } else { dropped += 1 }
         try flush()
@@ -64,7 +68,8 @@ final class Recording {
     }
 
     func append(audio buffer: CMSampleBuffer) {
-        guard let start = start, CMSampleBufferGetPresentationTimeStamp(buffer) >= start else { return }
+        // Sound arrives before the matching picture: keep the latest until the first one is known.
+        if start == nil, pendingAudio.count >= 200 { pendingAudio.removeFirst() }
         if pendingAudio.count < 500 { pendingAudio.append(buffer) }   // written with the next picture
     }
 

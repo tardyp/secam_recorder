@@ -16,6 +16,7 @@ Ces adaptateurs « EasyCAP » récents, à puce MacroSilicon MS2107 ou MS2106E, 
 La vidéo est rangée dans votre dossier **Vidéos** (`~/Movies`). Le bouton **Mes vidéos** l'ouvre.
 
 - **Pour ne rien manquer du début**, cliquez sur Enregistrer *avant* de lancer la cassette : l'enregistrement démarre à la première image reçue. Si le magnétoscope affiche un menu ou de la neige, cela compte déjà comme une image.
+- **Son amplifié**, coché au départ, renforce le son, très faible à la sortie de l'adaptateur. Il agit sur l'écoute **et** sur la vidéo enregistrée. Décochez-le si le son est trop fort ou déformé ; on peut le changer pendant un enregistrement.
 - **Son** coupe seulement le haut-parleur du Mac, pas le son enregistré.
 - Un titre déjà utilisé n'écrase rien : la nouvelle vidéo s'appelle « Noël 2 ».
 - Comptez environ **2,8 Go par heure**. Le Mac ne se met pas en veille pendant l'enregistrement.
@@ -87,6 +88,12 @@ On en déduit $D_b = (f - 4{,}250)/0{,}230$ et $D_r = (f - 4{,}40625)/0{,}280$, 
 
 Sur un MacBook Pro à Core i5-4278U, le décodage prend environ 9 ms par image, pour 40 ms disponibles.
 
+### Le son
+
+La puce annonce au Mac un son **mono à 96 kHz**, alors qu'elle envoie du **stéréo à 48 kHz** : un échantillon à gauche, un à droite, et ainsi de suite. Laissé tel quel, macOS mélange les deux voies. Si une seule prise est alimentée, comme avec un magnétoscope mono, le son est mélangé à du silence et perd la moitié de son niveau.
+
+L'application lit donc les échantillons bruts et sépare les deux voies. Si l'une est silencieuse, l'autre est copiée des deux côtés. Le bouton **Son amplifié** ajoute ensuite 16 dB, avec un limiteur contre la saturation.
+
 ### Format d'enregistrement
 
 | Réglage | Valeur | Raison |
@@ -94,7 +101,7 @@ Sur un MacBook Pro à Core i5-4278U, le décodage prend environ 9 ms par image, 
 | Vidéo | H.264 High, 6 Mbit/s | large pour cette définition : le bruit d'une VHS se compresse mal |
 | Image | 720×576, pixels 16:15, 25 i/s | affichée en 4:3 ; pas de désentrelacement à faire |
 | Couleur | BT.601, primaires EBU | celles de la télévision européenne |
-| Son | AAC stéréo, 192 kbit/s, 48 kHz | |
+| Son | AAC stéréo, 192 kbit/s, 48 kHz, amplifié de 16 dB (case **Son amplifié**) | l'adaptateur fournit un son très faible, sans réglage de volume ; un limiteur évite la saturation |
 | Fichier | `.mov` écrit par fragments de 10 s | reste lisible même après une coupure de courant |
 
 ### Limites
@@ -117,6 +124,7 @@ L'application est créée dans `dist/`.
 |---|---|
 | `Decoder.swift` | décodage SECAM |
 | `Capture.swift` | adaptateur USB et distribution des images |
+| `Sound.swift` | amplification et écoute en direct |
 | `Recording.swift` | écriture du fichier |
 | `MonitorView.swift` | aperçu en direct |
 | `Library.swift` | noms des fichiers |

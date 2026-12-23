@@ -12,6 +12,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let status = NSTextField(labelWithString: "")
     private let recordButton = NSButton(title: "", target: nil, action: nil)
     private let soundBox = NSButton(checkboxWithTitle: "Son", target: nil, action: nil)
+    private let boostBox = NSButton(checkboxWithTitle: "Son amplifié", target: nil, action: nil)
     private let folderButton = NSButton(title: "Mes vidéos", target: nil, action: nil)
 
     private var state = Capture.State.noAdapter
@@ -150,7 +151,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.title = "Magnétoscope SECAM"
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.contentMinSize = NSSize(width: 560, height: 484)
+        window.contentMinSize = NSSize(width: 640, height: 544)
 
         message.font = .systemFont(ofSize: 24, weight: .medium)
         message.textColor = .white
@@ -167,13 +168,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         soundBox.state = .on
         soundBox.target = self
         soundBox.action = #selector(toggleSound)
+        boostBox.state = .on
+        boostBox.toolTip = "Renforce le son, à l'écoute et dans la vidéo enregistrée"
+        boostBox.target = self
+        boostBox.action = #selector(toggleBoost)
         folderButton.bezelStyle = .rounded
         folderButton.target = self
         folderButton.action = #selector(openFolder)
 
         let content = window.contentView!, spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let bar = NSStackView(views: [recordButton, status, spacer, soundBox, folderButton])
+        let bar = NSStackView(views: [recordButton, status, spacer, soundBox, boostBox, folderButton])
         bar.spacing = 14
         for view in [monitor, message, bar] { view.translatesAutoresizingMaskIntoConstraints = false; content.addSubview(view) }
         NSLayoutConstraint.activate([
@@ -209,6 +214,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func toggleSound() { capture.isSoundOn = soundBox.state == .on }
+    @objc private func toggleBoost() { capture.isBoostOn = boostBox.state == .on }
     @objc private func openFolder() { NSWorkspace.shared.open(Library.folder) }
 
     private func requestAccess(_ type: AVMediaType, then next: @escaping () -> Void) {

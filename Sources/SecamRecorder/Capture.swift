@@ -15,13 +15,17 @@ final class Capture: NSObject {
     private var session: AVCaptureSession?
     private var camera: AVCaptureDevice?
     private var hasAudio = false
-    private var speaker: AVCaptureAudioPreviewOutput?
+    private let speaker = Speaker()
+    private var loudness = Loudness()
+    private var recentSound: [CMSampleBuffer] = []   // about a second, for the start of a recording
     private var pool: CVPixelBufferPool?
     private var recording: Recording?
     private var state: State?
     private var lastPicture = Date()
 
-    var isSoundOn = true { didSet { queue.async { self.speaker?.volume = self.isSoundOn ? 1 : 0 } } }
+    /// Applies to both the live and the recorded sound; safe to change while recording.
+    var isBoostOn = true { didSet { let on = isBoostOn; queue.async { self.loudness.isOn = on } } }
+    var isSoundOn = true { didSet { queue.async { self.speaker.isOn = self.isSoundOn } } }
 
     override init() {
         super.init()
@@ -44,7 +48,10 @@ final class Capture: NSObject {
     func startRecording(to url: URL, _ completion: @escaping (Result<Recording, Error>) -> Void) {
         queue.async {
             let result = Result { try Recording(url: url, hasAudio: self.hasAudio) }
-            if case .success(let recording) = result { self.recording = recording }
+            if case .success(let recording) = result {
+                self.recentSound.forEach(recording.append(audio:))
+                self.recording = recording
+            }
             DispatchQueue.main.async { completion(result) }
         }
     }
@@ -97,11 +104,9 @@ final class Capture: NSObject {
             if let microphone = microphone {
                 session.addInput(try AVCaptureDeviceInput(device: microphone))
                 let audio = AVCaptureAudioDataOutput()
+                audio.audioSettings = Loudness.settings(for: microphone)
                 audio.setSampleBufferDelegate(self, queue: queue)
                 session.addOutput(audio)
-                let speaker = AVCaptureAudioPreviewOutput()
-                speaker.volume = isSoundOn ? 1 : 0
-                if session.canAddOutput(speaker) { session.addOutput(speaker); self.speaker = speaker }
             }
             // Holding the lock across startRunning stops the session from choosing its own format.
             try camera.lockForConfiguration()
@@ -118,7 +123,9 @@ final class Capture: NSObject {
 
     private func close() {
         session?.stopRunning()
-        session = nil; camera = nil; speaker = nil
+        session = nil; camera = nil
+        speaker.stop()
+        recentSound = []
     }
 
     private func disconnected(_ device: AVCaptureDevice?) {
@@ -137,7 +144,14 @@ extension Capture: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioD
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput buffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        guard output is AVCaptureVideoDataOutput else { recording?.append(audio: buffer); return }
+        guard output is AVCaptureVideoDataOutput else {
+            guard let (sound, samples) = loudness.process(buffer) else { return }
+            speaker.play(samples)
+            recording?.append(audio: sound)
+            recentSound.append(sound)
+            if recentSound.count > 200 { recentSound.removeFirst() }
+            return
+        }
         guard let source = CMSampleBufferGetImageBuffer(buffer), let pool = pool else { return }
         var made: CVPixelBuffer?
         CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
