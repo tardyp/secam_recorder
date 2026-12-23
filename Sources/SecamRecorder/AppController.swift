@@ -169,7 +169,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         soundBox.target = self
         soundBox.action = #selector(toggleSound)
         boostBox.state = .on
-        boostBox.toolTip = "Renforce le son, à l'écoute et dans la vidéo enregistrée"
+        boostBox.toolTip = "Renforce le son et réduit le souffle, à l'écoute et dans la vidéo enregistrée"
         boostBox.target = self
         boostBox.action = #selector(toggleBoost)
         folderButton.bezelStyle = .rounded

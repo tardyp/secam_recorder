@@ -3,7 +3,8 @@ import AVFoundation
 /// Repairs the adapter's sound and brings it to a normal level.
 ///
 /// The chip announces 96 kHz mono but sends 48 kHz stereo. Left to macOS, the two channels would be
-/// averaged as if they were successive samples. It is also very quiet and has no volume control.
+/// averaged as if they were successive samples. It is also very quiet and has no volume control, so
+/// it is amplified, which would make tape hiss obvious without noise reduction.
 struct Loudness {
     /// Raw samples for a mislabelled device, plain 48 kHz stereo otherwise: either way the
     /// buffers contain interleaved left and right samples.
@@ -15,7 +16,7 @@ struct Loudness {
                 AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false]
     }
 
-    /// When off, the sound keeps its original level. Switching fades over a few hundredths of a
+    /// Noise reduction and amplification. When off, the sound is the original. Switching fades over a few hundredths of a
     /// second, so it does not click in a recording.
     var isOn = true
 
@@ -23,6 +24,10 @@ struct Loudness {
     private static let fade: Float = 1 - exp(-1 / (0.02 * 48000))
     private static let release: Float = 1 - exp(-1 / (0.2 * 48000))
     private static let average: Float = 1 - exp(-1 / (1 * 48000))
+    private let denoisers = (Denoiser(), Denoiser())
+    private var delayed = [(Float, Float)](repeating: (0, 0), count: Denoiser.size)   // original sound, in step with the cleaned one
+    private var position = 0
+    private var cleaned: Float = 1                               // share of the cleaned sound
     private var gain = Loudness.boost, ceiling: Float = 0.89
     private var reduction: Float = 1
     private var power: (Float, Float) = (0, 0)                   // long-term, per channel
@@ -54,7 +59,7 @@ struct Loudness {
 
         // A mono recorder feeds one plug only: more than 20 dB apart, the live channel goes to both sides.
         let copyToLeft: Float = power.1 > 100 * power.0 ? 1 : 0, copyToRight: Float = power.0 > 100 * power.1 ? 1 : 0
-        let targetGain = isOn ? Self.boost : 1, targetCeiling: Float = isOn ? 0.89 : 1
+        let targetGain = isOn ? Self.boost : 1, targetCeiling: Float = isOn ? 0.89 : 1, targetCleaned: Float = isOn ? 1 : 0
         for i in 0..<frames {
             let l = Float(input[2 * i]) / 32768, r = Float(input[2 * i + 1]) / 32768
             power.0 += (l * l - power.0) * Self.average
@@ -63,7 +68,13 @@ struct Loudness {
             spread.1 += (copyToRight - spread.1) * Self.fade
             gain += (targetGain - gain) * Self.fade
             ceiling += (targetCeiling - ceiling) * Self.fade
-            let left = (l + (r - l) * spread.0) * gain, right = (r + (l - r) * spread.1) * gain
+            cleaned += (targetCleaned - cleaned) * Self.fade
+            let (oldLeft, oldRight) = delayed[position]
+            let newLeft = l + (r - l) * spread.0, newRight = r + (l - r) * spread.1
+            delayed[position] = (newLeft, newRight)
+            position = (position + 1) % Denoiser.size
+            let left = (oldLeft + (denoisers.0.process(newLeft) - oldLeft) * cleaned) * gain
+            let right = (oldRight + (denoisers.1.process(newRight) - oldRight) * cleaned) * gain
             reduction += (1 - reduction) * Self.release
             reduction = min(reduction, ceiling / max(abs(left), abs(right), ceiling))
             output[2 * i] = left * reduction
@@ -71,7 +82,7 @@ struct Loudness {
         }
         guard CMAudioSampleBufferCreateReadyWithPacketDescriptions(
             allocator: nil, dataBuffer: block, formatDescription: Self.format, sampleCount: frames,
-            presentationTimeStamp: CMSampleBufferGetPresentationTimeStamp(buffer), packetDescriptions: nil, sampleBufferOut: &result) == noErr,
+            presentationTimeStamp: CMSampleBufferGetPresentationTimeStamp(buffer) - CMTime(value: CMTimeValue(Denoiser.size), timescale: 48000), packetDescriptions: nil, sampleBufferOut: &result) == noErr,
             let sample = result else { return nil }
         return (sample, UnsafeMutableBufferPointer(start: output, count: 2 * frames))
     }
