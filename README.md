@@ -137,3 +137,7 @@ L'application est créée dans `dist/`.
 ## Remerciements
 
 Les travaux de [BertoldVdb/ms-tools](https://github.com/BertoldVdb/ms-tools), [alexbsys/macrosilicon_ms2107_research](https://github.com/alexbsys/macrosilicon_ms2107_research) et [kraln/macrosilicon_firmware](https://github.com/kraln/macrosilicon_firmware) ont aidé à comprendre la puce.
+
+## Licence
+
+[MIT](LICENSE)
