@@ -55,6 +55,16 @@ Avec du SECAM, U et V n'ont aucun sens comme couleurs. En revanche, le nombre co
 
 Il faut pour cela le mode **non compressé** 720×576 de l'adaptateur (YUV 4:2:2), car la compression MJPEG abîmerait ce signal.
 
+### Antériorité du principe
+
+Ramener le SECAM près de 0 Hz avec le démodulateur en quadrature du PAL et du NTSC n'est pas une idée nouvelle : des puces de décodage multistandard le font en interne.
+
+- **[Brevet US 6,215,528](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/6215528)** (Deutsche Thomson-Brandt, 2001) : un mélangeur en quadrature à fréquence unique remplace le filtre de Hilbert habituel, ce qui permet au PAL, au NTSC et au SECAM de partager le même circuit.
+- **[Brevet US 7,474,357](https://patents.google.com/patent/US7474357B1/en)** (Conexant, 2009) : le SECAM est ramené en bande de base comme le PAL et le NTSC, avec un oscillateur à fréquence fixe, puis passe dans un filtre en cloche complexe. C'est très proche de la chaîne utilisée ici.
+- **[Fiche technique du SAF7118](https://www.nxp.com/docs/en/data-sheet/SAF7118.pdf)** (NXP) : des filtres en cloche en bande de base traitent les signaux FM à 0° et 90°, avant la démodulation de phase et la désaccentuation.
+
+La différence est qu'ici, la puce ne sait pas décoder le SECAM. Le Mac termine le travail à partir de sa sortie PAL, et doit d'abord défaire ce qu'elle a ajouté : l'étirement vertical, l'inversion de V et l'écart de gain entre U et V.
+
 ### Les étapes
 
 ```mermaid
