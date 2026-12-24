@@ -10,6 +10,7 @@ let package = Package(
         .target(name: "SecamCore", swiftSettings: release),
         .target(name: "SecamSnapshot", dependencies: ["SecamCore"]),
         .executableTarget(name: "SecamRecorder", dependencies: ["SecamCore"], swiftSettings: release),
-        .executableTarget(name: "secam-pipeline", dependencies: ["SecamCore", "SecamSnapshot"], path: "Sources/SecamPipelineCLI", swiftSettings: release)
+        .executableTarget(name: "secam-pipeline", dependencies: ["SecamCore", "SecamSnapshot"], path: "Sources/SecamPipelineCLI", swiftSettings: release),
+        .testTarget(name: "SecamCoreTests", dependencies: ["SecamCore", "SecamSnapshot"])
     ]
 )
