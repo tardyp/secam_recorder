@@ -6,8 +6,8 @@ import Foundation
 /// the carrier at baseband. It also inverts V on alternate lines (the PAL switch, whose phase
 /// slips now and then) and stretches one ~275-line field to 576 rows by linear interpolation.
 /// Decoding undoes the stretch, works out each line's component and V sign, then demodulates.
-final class Decoder {
-    static let width = 720, half = 360, rows = 576
+public final class Decoder {
+    public static let width = 720, half = 360, rows = 576
     private static let step = 0.47675          // field lines per output row
     private static let carrier = 4.43361875    // MHz
     private static let rate = 6.75             // chroma MHz
@@ -68,7 +68,7 @@ final class Decoder {
         return h.map { $0 / sum }
     }
 
-    init() {
+    public init() {
         // Receiver bell filter (centre 4.286 MHz) combined with a mild low-pass.
         let lp = Self.lowpass(7, 1.0, Self.rate), n = 1024
         var re = [Float](), im = [Float]()
@@ -96,7 +96,7 @@ final class Decoder {
         b0 = Float((1 + t1) / (1 + t2)); b1 = Float((1 - t1) / (1 + t2)); a1 = Float((1 - t2) / (1 + t2))
     }
 
-    static func isBlank(_ src: UnsafePointer<UInt8>, _ stride: Int) -> Bool {
+    public static func isBlank(_ src: UnsafePointer<UInt8>, _ stride: Int) -> Bool {
         var lo = UInt8.max, hi = UInt8.min
         for y in Swift.stride(from: 8, to: rows, by: 16) {
             for x in Swift.stride(from: 0, to: 1440, by: 34) { let v = src[y * stride + x]; lo = min(lo, v); hi = max(hi, v) }
@@ -135,7 +135,7 @@ final class Decoder {
     }
 
     /// Input and output are 720x576 4:2:2, Y0 Cb Y1 Cr.
-    func decode(_ src: UnsafePointer<UInt8>, _ srcStride: Int, _ dst: UnsafeMutablePointer<UInt8>, _ dstStride: Int) {
+    public func decode(_ src: UnsafePointer<UInt8>, _ srcStride: Int, _ dst: UnsafeMutablePointer<UInt8>, _ dstStride: Int) {
         chosen = calibrate(src, srcStride)
         let g = geometries[chosen!], n = g.lines, w = Self.width, h = Self.half
         let luma = UnsafeMutablePointer<Float>.allocate(capacity: n * w)

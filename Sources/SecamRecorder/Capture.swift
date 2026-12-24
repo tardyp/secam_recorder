@@ -1,4 +1,5 @@
 import AVFoundation
+import SecamCore
 
 /// Runs the USB adapter, decodes every frame, and feeds the preview and the current recording.
 final class Capture: NSObject {

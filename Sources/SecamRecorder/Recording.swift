@@ -1,4 +1,5 @@
 import AVFoundation
+import SecamCore
 
 /// One movie file being written. Used only from the capture queue.
 final class Recording {

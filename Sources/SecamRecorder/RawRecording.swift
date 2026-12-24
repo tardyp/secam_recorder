@@ -1,4 +1,5 @@
 import AVFoundation
+import SecamCore
 
 /// One buffer of sound exactly as the adapter sent it, before `Loudness`.
 struct RawSound {

@@ -1,10 +1,14 @@
 // swift-tools-version:5.5
 import PackageDescription
 
+let release: [SwiftSetting] = [.unsafeFlags(["-Ounchecked"], .when(configuration: .release))]
+
 let package = Package(
     name: "SecamRecorder",
     platforms: [.macOS(.v10_15)],
     targets: [
-        .executableTarget(name: "SecamRecorder", swiftSettings: [.unsafeFlags(["-Ounchecked"], .when(configuration: .release))])
+        .target(name: "SecamCore", swiftSettings: release),
+        .executableTarget(name: "SecamRecorder", dependencies: ["SecamCore"], swiftSettings: release),
+        .executableTarget(name: "secam-pipeline", dependencies: ["SecamCore"], path: "Sources/SecamPipelineCLI", swiftSettings: release)
     ]
 )
