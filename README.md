@@ -150,9 +150,8 @@ Avec Xcode installé :
 
 L'application est créée dans `dist/`.
 
-| Fichier | Rôle |
+| Fichier de `Sources/SecamRecorder` | Rôle |
 |---|---|
-| `Decoder.swift` | décodage SECAM |
 | `Capture.swift` | adaptateur USB et distribution des images |
 | `Sound.swift` | séparation des voies, amplification et écoute en direct |
 | `Denoiser.swift` | réduction du souffle |
@@ -161,6 +160,21 @@ L'application est créée dans `dist/`.
 | `MonitorView.swift` | aperçu en direct |
 | `Library.swift` | noms des fichiers |
 | `AppController.swift` | fenêtre et boutons |
+
+Le décodage SECAM est dans `Sources/SecamCore` : `Decoder.swift` enchaîne les étapes de `Stages.swift`.
+
+### Tester le décodeur
+
+Les données de test ne sont pas dans le dépôt. Ce script remplit `test_data/` à partir d'une mire synthétique et de trois captures RF de cassettes françaises publiées sur archive.org (Mac Apple Silicon, [uv](https://docs.astral.sh/uv/) et ffmpeg requis ; plusieurs gigaoctets à télécharger, environ 20 Go sur le disque) :
+
+```sh
+./scripts/testdata/all.sh
+swift test -c release
+```
+
+Les tests comparent chaque étape du décodeur à l'instantané enregistré dans `test_data/snapshots/` ; sans données, ils sont ignorés. Chaque instantané contient les tableaux (`.npy`), les paramètres (`meta.json`) et une image à regarder (`preview.png`). Après un changement voulu du résultat, enregistrez-les de nouveau avec `scripts/testdata/make_snapshots.sh`.
+
+Pour ajouter vos propres données brutes : `scripts/testdata/import_raw.py <dossier> --name <nom>`, puis de nouveau `all.sh`. `scripts/research/` sert à mesurer le bruit et à essayer d'autres traitements (voir `IDEAS.md`).
 
 ## Remerciements
 
