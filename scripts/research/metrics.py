@@ -56,10 +56,19 @@ def flat_mask(luma, clean):
 
 
 def static_mask(lumas, tolerance=2.0):
-    """Chroma samples whose luma, averaged over 9 samples x 3 lines, moves less than `tolerance` codes between successive frames (TemporalMultiFrame, section 4)."""
-    smooth = [uniform_filter(y.astype(float), (3, 9)) for y in lumas]
-    still = np.all([np.abs(b - a) < tolerance for a, b in zip(smooth, smooth[1:])], axis=0)
-    return still[:, ::2]
+    """Chroma samples without motion over successive frames, from luma averaged over 9 samples x 3 lines (TemporalMultiFrame, section 4).
+
+    Successive frames may differ by `tolerance` codes, or by 4 times the noise on a noisy tape (8 codes at most): a fixed limit
+    would reject every sample of a long sequence sooner or later. Averages of 4 frames, where slow motion shows, must agree within `tolerance`.
+    """
+    smooth = np.stack([uniform_filter(y.astype(np.float32), (3, 9))[:, ::2] for y in lumas])
+    still = np.ones(smooth.shape[1:], bool)
+    for d in np.abs(np.diff(smooth, axis=0)):
+        still &= d < np.clip(4 * np.median(d) / 0.6745, tolerance, 8)
+    if len(smooth) >= 8:
+        means = smooth[:len(smooth) // 4 * 4].reshape(-1, 4, *still.shape).mean(axis=1)
+        still &= np.ptp(means, axis=0) < tolerance
+    return still
 
 
 def vertical_rho(clean, flat_mask) -> float:
