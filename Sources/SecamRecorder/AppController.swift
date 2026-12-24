@@ -1,7 +1,7 @@
 import AppKit
 import AVFoundation
 
-final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     private enum Phase { case idle, starting, recording, saving }
 
     private let capture = Capture()
@@ -71,6 +71,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         activity.map(ProcessInfo.processInfo.endActivity); activity = nil
         phase = .saving
         NSLog("%@: %d images, %d perdues", recording.url.lastPathComponent, recording.frames, recording.dropped)
+        if let error = recording.raw?.error { alert("Les données brutes sont incomplètes", error.localizedDescription) }
         if let error = error {
             alert("L'enregistrement s'est arrêté", "\(error.localizedDescription)\nLe début est peut-être lisible : \(recording.url.lastPathComponent)")
         } else if recording.start != nil {
@@ -138,6 +139,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .recording:
             if let seconds = capture.recordedSeconds().map({ Int($0) }) {
                 status.stringValue = String(format: "Enregistrement  %d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+                    + (capture.isRawOn ? "  + données brutes" : "")
             } else {
                 status.stringValue = "L'enregistrement démarrera dès la première image"
             }
@@ -210,12 +212,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
         add("Magnétoscope SECAM", [("Quitter", #selector(NSApplication.terminate(_:)), "q")])
         add("Édition", [("Couper", #selector(NSText.cut(_:)), "x"), ("Copier", #selector(NSText.copy(_:)), "c"),
                         ("Coller", #selector(NSText.paste(_:)), "v"), ("Tout sélectionner", #selector(NSText.selectAll(_:)), "a")])
+        add("Enregistrement", [("Enregistrer aussi les données brutes (1,2 Go par minute)", #selector(toggleRaw), "")])
         NSApp.mainMenu = bar
     }
 
     @objc private func toggleSound() { capture.isSoundOn = soundBox.state == .on }
     @objc private func toggleBoost() { capture.isBoostOn = boostBox.state == .on }
+    @objc private func toggleRaw() { capture.isRawOn.toggle() }
     @objc private func openFolder() { NSWorkspace.shared.open(Library.folder) }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(toggleRaw) else { return true }
+        item.state = capture.isRawOn ? .on : .off
+        return phase == .idle
+    }
 
     private func requestAccess(_ type: AVMediaType, then next: @escaping () -> Void) {
         AVCaptureDevice.requestAccess(for: type) { granted in

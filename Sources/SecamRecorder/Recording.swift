@@ -3,6 +3,7 @@ import AVFoundation
 /// One movie file being written. Used only from the capture queue.
 final class Recording {
     let url: URL
+    let raw: RawRecording?
     private let writer: AVAssetWriter
     private let video: AVAssetWriterInput
     private let audio: AVAssetWriterInput
@@ -15,7 +16,8 @@ final class Recording {
     private var pendingVideo: [(CVPixelBuffer, CMTime)] = []
     private var pendingAudio: [CMSampleBuffer] = []
 
-    init(url: URL, hasAudio: Bool) throws {
+    /// With `keepsRaw`, the adapter's data is also saved next to the movie.
+    init(url: URL, hasAudio: Bool, keepsRaw: Bool) throws {
         self.url = url
         writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         writer.movieFragmentInterval = CMTime(seconds: 10, preferredTimescale: 600)   // readable even after a crash
@@ -42,6 +44,10 @@ final class Recording {
         writer.add(video)
         if hasAudio { writer.add(audio) }
         guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+        do { raw = keepsRaw ? try RawRecording(folder: Library.rawFolder(for: url)) : nil } catch {
+            writer.cancelWriting()
+            throw error
+        }
     }
 
     func append(video pixels: CVPixelBuffer, at time: CMTime) throws {
@@ -77,7 +83,12 @@ final class Recording {
 
     /// Completes with nil on success. A recording that never saw a picture leaves no file.
     func finish(_ completion: @escaping (Error?) -> Void) {
-        guard start != nil else { writer.cancelWriting(); completion(nil); return }
+        guard start != nil else { writer.cancelWriting(); raw?.discard(); completion(nil); return }
+        guard let raw = raw else { return finishMovie(completion) }
+        finishMovie { error in raw.close { completion(error) } }
+    }
+
+    private func finishMovie(_ completion: @escaping (Error?) -> Void) {
         guard writer.status == .writing else { completion(writer.error); return }
         let deadline = Date().addingTimeInterval(2)
         while (try? flush()) != nil, !(pendingVideo.isEmpty && pendingAudio.isEmpty), Date() < deadline { usleep(5000) }

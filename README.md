@@ -117,6 +117,23 @@ L'application lit donc les échantillons bruts et sépare les deux voies. Si l'u
 | Son | AAC stéréo, 192 kbit/s, 48 kHz, et, si **Son amplifié** est coché, 16 dB de plus et moins de souffle | l'adaptateur fournit un son très faible, sans réglage de volume ; un limiteur évite la saturation |
 | Fichier | `.mov` écrit par fragments de 10 s | reste lisible même après une coupure de courant |
 
+### Données brutes
+
+Pour mettre au point le décodage ou écrire des tests, cochez **Enregistrement › Enregistrer aussi les données brutes** dans la barre des menus avant d'enregistrer. Un dossier « *titre* (données brutes) » est alors créé à côté de la vidéo, avec ce que l'adaptateur a envoyé, avant tout traitement :
+
+| Fichier | Contenu |
+|---|---|
+| `video.yuv` | images 720×576 YUV 4:2:2 (Y0 Cb Y1 Cr) à la suite, 829 440 octets chacune : l'entrée de `Decoder.decode` |
+| `audio.pcm` | son stéréo 48 kHz, entiers 16 bits petit-boutistes, voies alternées |
+| `index.csv` | pour chaque image ou bloc de son, dans l'ordre d'écriture : type, instant de capture (`value / timescale`, en secondes) et taille en octets |
+
+Comptez **1,2 Go par minute** : quelques secondes suffisent pour un test. L'option est décochée à chaque lancement, et les données brutes s'arrêtent d'elles-mêmes s'il reste moins de 5 Go sur le disque ; la vidéo, elle, continue. Pour les relire :
+
+```sh
+ffplay -f rawvideo -pixel_format yuyv422 -video_size 720x576 -framerate 25 video.yuv
+ffplay -f s16le -ar 48000 -ch_layout stereo audio.pcm
+```
+
 ### Limites
 
 - L'adaptateur n'envoie que 25 trames par seconde sur 50 : la définition verticale est réduite de moitié et les mouvements sont un peu moins fluides qu'à la télévision.
@@ -140,6 +157,7 @@ L'application est créée dans `dist/`.
 | `Sound.swift` | séparation des voies, amplification et écoute en direct |
 | `Denoiser.swift` | réduction du souffle |
 | `Recording.swift` | écriture du fichier |
+| `RawRecording.swift` | écriture des données brutes |
 | `MonitorView.swift` | aperçu en direct |
 | `Library.swift` | noms des fichiers |
 | `AppController.swift` | fenêtre et boutons |

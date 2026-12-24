@@ -18,6 +18,8 @@ final class Capture: NSObject {
     private let speaker = Speaker()
     private var loudness = Loudness()
     private var recentSound: [CMSampleBuffer] = []   // about a second, for the start of a recording
+    private var recentRawSound: [RawSound] = []      // the same, before processing, when raw data is kept
+    private var keepsRaw = false
     private var pool: CVPixelBufferPool?
     private var recording: Recording?
     private var state: State?
@@ -26,6 +28,13 @@ final class Capture: NSObject {
     /// Applies to both the live and the recorded sound; safe to change while recording.
     var isBoostOn = false { didSet { let on = isBoostOn; queue.async { self.loudness.isOn = on } } }
     var isSoundOn = true { didSet { queue.async { self.speaker.isOn = self.isSoundOn } } }
+    /// Whether the next recording also saves the adapter's untouched data. Not to be changed while recording.
+    var isRawOn = false {
+        didSet {
+            let on = isRawOn
+            queue.async { self.keepsRaw = on; self.recentRawSound = [] }
+        }
+    }
 
     override init() {
         super.init()
@@ -47,9 +56,10 @@ final class Capture: NSObject {
     /// Starts with the next picture: immediately when a tape is playing, otherwise as soon as one appears.
     func startRecording(to url: URL, _ completion: @escaping (Result<Recording, Error>) -> Void) {
         queue.async {
-            let result = Result { try Recording(url: url, hasAudio: self.hasAudio) }
+            let result = Result { try Recording(url: url, hasAudio: self.hasAudio, keepsRaw: self.keepsRaw) }
             if case .success(let recording) = result {
                 self.recentSound.forEach(recording.append(audio:))
+                if let raw = recording.raw { self.recentRawSound.forEach(raw.append(audio:)) }
                 self.recording = recording
             }
             DispatchQueue.main.async { completion(result) }
@@ -125,7 +135,7 @@ final class Capture: NSObject {
         session?.stopRunning()
         session = nil; camera = nil
         speaker.stop()
-        recentSound = []
+        recentSound = []; recentRawSound = []
     }
 
     private func disconnected(_ device: AVCaptureDevice?) {
@@ -145,6 +155,11 @@ extension Capture: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioD
 
     func captureOutput(_ output: AVCaptureOutput, didOutput buffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard output is AVCaptureVideoDataOutput else {
+            if keepsRaw, let sound = RawSound(buffer) {
+                recording?.raw?.append(audio: sound)
+                recentRawSound.append(sound)
+                if recentRawSound.count > 200 { recentRawSound.removeFirst() }
+            }
             guard let (sound, samples) = loudness.process(buffer) else { return }
             speaker.play(samples)
             recording?.append(audio: sound)
@@ -166,6 +181,7 @@ extension Capture: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioD
             set(.live)
         }
         if let recording = recording, !isBlank || recording.start != nil {
+            recording.raw?.append(video: source, at: time)
             do { try recording.append(video: picture, at: time) } catch { abortRecording(error) }
         }
         onFrame(picture, time)
