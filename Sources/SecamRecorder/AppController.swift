@@ -194,6 +194,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         line.boxType = .separator
         settings.wantsLayer = true
         settings.layer?.masksToBounds = true
+        settings.isHidden = true                // so that the keyboard does not reach it either
         settingsWidth = settings.widthAnchor.constraint(equalToConstant: 0)
         for view in [monitor, message, bar, settings, line] { view.translatesAutoresizingMaskIntoConstraints = false; content.addSubview(view) }
         NSLayoutConstraint.activate([
@@ -249,6 +250,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         window.contentMinSize = NSSize(width: Self.smallest.width + width, height: Self.smallest.height)
         frame.size.width = max(frame.width, window.contentMinSize.width)
         settingsWidth.constant = width
+        settings.isHidden = !isOpen
         if !window.styleMask.contains(.fullScreen) { window.setFrame(frame, display: true) }
     }
     @objc private func toggleRaw() { capture.isRawOn.toggle() }

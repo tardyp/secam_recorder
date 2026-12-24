@@ -55,6 +55,19 @@ final class RestorationTests: XCTestCase {
         XCTAssertEqual(luma.result.colour.data, luma.given.colour.data)
     }
 
+    /// A menu, then snow, before the tape: the noise of the tape must be known at once, or nearly so.
+    func testNoiseFollowsAChangeOfSignal() {
+        let restorer = PictureRestorer(), luma = plane(w) { _, _ in 60 }, colour = plane(h) { _, _ in 0 }
+        for t in 0..<100 { _ = restorer.run(luma: luma, colour: colour, dbParity: t % 2, phase: 7, filters: .lumaNoise) }
+        let afterMenu = show(restorer, .lumaNoise, count: 14)
+        XCTAssertLessThan(spread(afterMenu.result.luma, afterMenu.truth.luma), 0.7 * spread(afterMenu.given.luma, afterMenu.truth.luma))
+        for t in 0..<100 {
+            _ = restorer.run(luma: plane(w, noise: 100) { _, _ in 120 }, colour: colour, dbParity: t % 2, phase: 7, filters: .lumaNoise)
+        }
+        let afterSnow = show(restorer, .lumaNoise, count: 1)
+        XCTAssertLessThan(spread(afterSnow.result.luma, afterSnow.truth.luma), 4)
+    }
+
     /// The first picture after a cut must show nothing of the previous scene.
     func testCutLeavesNoGhost() {
         let restorer = PictureRestorer()

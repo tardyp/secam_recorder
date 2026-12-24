@@ -92,17 +92,20 @@ struct Look {
     }
 }
 
-/// Noise measured on each picture and smoothed. Follows a decrease faster than an increase, which may only be motion.
+/// Noise measured on each picture and smoothed. Follows a decrease faster than an increase, which may only be motion,
+/// but starts again from a very different level that lasts: a tape after a menu or snow.
 struct NoiseLevel {
     let floor: Float
     private(set) var value: Float
     private var isKnown = false
+    private var higher = 0              // successive pictures far above `value`
 
     init(floor: Float) { self.floor = floor; value = floor }
 
     mutating func update(_ measured: Float) {
         let new = max(measured, floor)
-        value = isKnown ? value + (new < value ? 0.1 : 0.01) * (new - value) : new
+        higher = new > 2 * value ? higher + 1 : 0
+        if isKnown && new > value / 2 && higher < 10 { value += (new < value ? 0.1 : 0.01) * (new - value) } else { value = new; higher = 0 }
         isKnown = true
     }
 }
