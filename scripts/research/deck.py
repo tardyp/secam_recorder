@@ -7,7 +7,7 @@
 
 A deck records the chroma, divided by 4, through a filter that raises the sidebands, and undoes it on playback before its limiter with
 a bell centred on 1.0715 MHz (LA7337 data sheet: -11 dB at 950 kHz and 1.2 MHz). vhs-decode lacks the latter, which leaves coloured
-halos after edges and 2 to 4 times the noise power. This runs a copy of vhs-decode with the bell added.
+halos after edges and much more noise. This runs a copy of vhs-decode with the bell added.
 """
 import re
 import shutil
@@ -21,18 +21,22 @@ from secamlib.common import CHUNKS, DATA, ROOT, seed
 DECK = DATA / "research" / "deck"
 VENV = DATA / "tools" / "vhs-deck"
 FRAMES = 50, 82
-PLAIN = "    analytic = sps.hilbert(filtered, N=n_fft)[: len(filtered)]\n    envelope"
-WITH_BELL = """    freqs = sps_fft.fftfreq(n_fft, 1 / samp_rate)
-    detune = np.maximum(freqs, 2e5) / 1.0715e6
-    detune = detune - 1 / detune
+PLAIN = "    _secam_method_diagnostic(field, chroma, linesout, outwidth)\n"
+# Before vhs-decode replaces the blanking by a clean carrier: that one never had the pre-emphasis, and the bell would ring into the picture.
+WITH_BELL = PLAIN + """
+    size = sps_fft.next_fast_len(len(chroma), real=True)
+    freqs = np.maximum(sps_fft.rfftfreq(size, 1 / field.rf.chroma_afc.true_samp_rate), 2e5)
+    detune = freqs / 1.0715e6 - 1.0715e6 / freqs
     bell = np.where(freqs > 2e5, (1 + 1.26j * detune) / (1 + 16j * detune), 0)
-    analytic = sps_fft.ifft(2 * sps_fft.fft(filtered, n_fft) * bell)[: len(filtered)]
-    envelope"""
+    chroma = sps_fft.irfft(sps_fft.rfft(chroma, size) * bell, size)[: len(chroma)].astype(chroma.dtype)
+"""
 
 
 def install() -> None:
-    if (VENV / "ready").exists():
+    ready = VENV / "ready"                      # holds the change made
+    if ready.exists() and ready.read_text() == WITH_BELL:
         return
+    shutil.rmtree(DECK, ignore_errors=True)     # comes from another change
     commit = re.search(r"commit=(\w+)", (ROOT / "scripts/testdata/install_tools.sh").read_text())[1]
     subprocess.run(["uv", "venv", "--clear", "--python", "3.12", VENV], check=True)
     subprocess.run(["uv", "pip", "install", "--python", VENV, f"git+https://github.com/oyvindln/vhs-decode@{commit}"], check=True)
@@ -41,7 +45,7 @@ def install() -> None:
     if text.count(PLAIN) != 1:
         raise SystemExit(f"{source} is not as expected")
     source.write_text(text.replace(PLAIN, WITH_BELL))
-    (VENV / "ready").touch()
+    ready.write_text(WITH_BELL)
 
 
 def play(chunk: str) -> None:

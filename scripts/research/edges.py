@@ -42,10 +42,24 @@ def profiles(looks) -> tuple[list, list]:
     return found
 
 
-def measure_chunk(folder) -> list:
+def noise(looks, still, planes) -> float:
+    """Noise power in still areas, from frames 4 apart: filters.patches has read none in common for them."""
+    at, power = {f.number: i for i, f in enumerate(looks)}, []
+    for i, f in enumerate(looks[2:], 2):
+        j = at.get(f.number + 4)
+        if j is not None and looks[j].parity == f.parity:
+            m = (still[i] & still[j])[:, race.LEFT:-race.RIGHT]
+            power.append(((planes[j] - planes[i])[:, race.LEFT:-race.RIGHT][m] ** 2) / 2)
+    return float(np.concatenate(power).mean()) if power and sum(map(len, power)) > 20000 else np.nan
+
+
+def measure_chunk(folder) -> tuple[list, list]:
     looks = race.looks_of(folder)
+    still = race.still_masks(looks)
     clean = filters.patches(looks)
-    return [profiles([f.with_colour(c) for f, c in zip(looks, planes)]) for planes in (clean, filters.sharpen(clean))]
+    sharp = filters.sharpen(clean)
+    return ([profiles([f.with_colour(c) for f, c in zip(looks, planes)]) for planes in (clean, sharp)],
+            [noise(looks, still, planes) for planes in (filters.none(looks), clean, sharp)])
 
 
 if __name__ == "__main__":
@@ -60,8 +74,11 @@ if __name__ == "__main__":
         for k, name in enumerate(("Db", "Dr")):
             cells, count = [], 0
             for stage in (0, 1):
-                every = [p for c, r in zip(chunks, results) if c.name.startswith(tape) for p in r[stage][k]]
+                every = [p for c, (r, _) in zip(chunks, results) if c.name.startswith(tape) for p in r[stage][k]]
                 count = count or len(every)
                 middle = np.median(every, axis=0) if len(every) >= 25 else np.full(BEFORE + AFTER, np.nan)
                 cells += [f"{100 * (middle.max() - 1):.0f}", f"{metrics.M4_edge_width(100 * middle):.1f}"]
             print(f"| {tape} | {name} | {count} | " + " | ".join(cells) + " |")
+    print("\n| Chunk | Noise power, codes² | Denoised | Denoised and sharpened |\n" + "|---" * 4 + "|")
+    for chunk, (_, power) in zip(chunks, results):
+        print(f"| {chunk.name} | " + " | ".join(f"{p:.2f}" for p in power) + " |")

@@ -8,7 +8,7 @@
 M1 of measure.py needs two looks at the same thing, so it only sees static areas, where averaging frames cannot fail. Here the
 second look is made from the first: with n the noise of the decoded colour and w a drawn noise of the same covariance, the noises of
 A1 = A + a w and A2 = A - w / a are uncorrelated. The filter is given A1 (all frames) and judged against A2, anywhere in the picture.
-The errors rank the filters; the smallest ones are not to be taken as absolute, since the drawn noise is Gaussian and the real one is not quite.
+The errors only rank the filters: they are optimistic, by up to a half, because the drawn noise lacks the bursts of the real one.
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor
@@ -25,7 +25,7 @@ from filters import Look
 ALPHA = 0.5
 LAGS = 64
 EDGE = 8 ** 2               # local variance of luma
-LEFT, RIGHT = 64, 20        # chroma samples left out: the start of the line has a transient ten times stronger than the noise
+LEFT, RIGHT = 40, 20        # chroma samples left out: the start of the line has twice the noise of the rest
 
 
 def looks_of(folder: Path) -> list[Look]:
@@ -191,19 +191,20 @@ def race(folder: Path, names=None) -> dict:
     return result
 
 
+def relative(results: list[dict], name: str, column: str) -> float:
+    """Error summed over the chunks, relative to the decoder's."""
+    used = [c for c in results if np.isfinite(c[name][column]) and np.isfinite(c["none"][column])]
+    return sum(c[name][column] for c in used) / sum(c["none"][column] for c in used) if used else np.nan
+
+
 def summary(results: dict[str, dict]) -> str:
-    """Geometric mean over the chunks of each error relative to the decoder's, and the worst chunk."""
-    names = list(next(iter(results.values())))
-    columns = ("all", "still", "moving", "edges", "dark", "M1")
+    chunks, columns = list(results.values()), ("all", "still", "moving", "edges", "dark", "M1")
     lines = ["| Filter | " + " | ".join(columns) + " | worst, moving | " + " | ".join(SPOTS) + " |", "|---" * (len(columns) + 2 + len(SPOTS)) + "|"]
-    for name in names:
-        cells = []
-        for column in columns:
-            r = [max(c[name][column], 1e-3) / c["none"][column] for c in results.values() if c[name][column] == c[name][column]]
-            cells.append(f"{np.exp(np.mean(np.log(r))):.3f}" if r else "n/a")
-        moving = [c[name]["moving"] / c["none"]["moving"] for c in results.values() if c["none"]["moving"] == c["none"]["moving"]]
-        lines.append(f"| {name} | " + " | ".join(cells) + f" | {max(moving):.2f} | "
-                     + " | ".join(f"{np.mean([c[name][column] for c in results.values()]):.2f}" for column in SPOTS) + " |")
+    for name in chunks[0]:
+        cells = [relative(chunks, name, c) for c in columns]
+        cells.append(max((relative([c], name, "moving") for c in chunks if np.isfinite(c["none"]["moving"])), default=np.nan))
+        cells += [np.mean([c[name][spot] for c in chunks]) for spot in SPOTS]
+        lines.append(f"| {name} | " + " | ".join("n/a" if np.isnan(v) else f"{v:.2f}" for v in cells) + " |")
     return "\n".join(lines)
 
 

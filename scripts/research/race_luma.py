@@ -95,8 +95,9 @@ def compare(folder: Path) -> dict:
                 error += ((c - a2)[m] ** 2).sum(dtype=float) - ((a1.luma - a2)[m] ** 2).sum(dtype=float) / (1 + race.ALPHA ** 2)
                 count += m.sum()
             r[area] = error / count if count > 20000 else np.nan
-        r["M1"] = np.mean([metrics.M1_heldout(c[inner(m)], a.luma[inner(m)], b.luma[inner(m)])
-                           for (a, b, m), c in list(zip(pairs, plain))[4:] if inner(m).mean() > 0.01])
+        filtered = {f.number: c for f, c in zip(looks, plain)}
+        r["M1"] = np.mean([metrics.M1_heldout(filtered[a.number][inner(m)], a.luma[inner(m)], b.luma[inner(m)])
+                           for a, b, m in pairs[4:] if inner(m).mean() > 0.01])
         for detail, (pattern, every) in details(len(looks[0].luma)).items():
             shown = [f.number % every == 0 for f in looks]
             kept = run([replace(f, luma=f.luma + pattern * s) for f, s in zip(looks, shown)])
@@ -113,5 +114,5 @@ if __name__ == "__main__":
     kept = list(details(276))
     print("| Filter | " + " | ".join([*AREAS, "M1", *kept]) + " |\n" + "|---" * (len(AREAS) + len(kept) + 2) + "|")
     for name in CANDIDATES:
-        ratios = [np.exp(np.nanmean([np.log(max(c[name][k], 1e-3) / c["none"][k]) for c in chunks])) for k in (*AREAS, "M1")]
+        ratios = [race.relative(chunks, name, k) for k in (*AREAS, "M1")]
         print(f"| {name} | " + " | ".join(f"{v:.2f}" for v in [*ratios, *(np.mean([c[name][k] for c in chunks]) for k in kept)]) + " |")
