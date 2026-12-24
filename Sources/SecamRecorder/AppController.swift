@@ -4,6 +4,8 @@ import AVFoundation
 final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     private enum Phase { case idle, starting, recording, saving }
 
+    private static let smallest = NSSize(width: 640, height: 544)
+
     private let capture = Capture()
     private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 768, height: 640),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -11,8 +13,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     private let message = NSTextField(labelWithString: "")
     private let status = NSTextField(labelWithString: "")
     private let recordButton = NSButton(title: "", target: nil, action: nil)
-    private let soundBox = NSButton(checkboxWithTitle: "Son", target: nil, action: nil)
-    private let boostBox = NSButton(checkboxWithTitle: "Son amplifié", target: nil, action: nil)
+    private let settings = SettingsPanel()
+    private let settingsButton = NSButton(title: "Réglages", target: nil, action: nil)
+    private var settingsWidth: NSLayoutConstraint!
+    private var widening: CGFloat = 0           // of the window, when the settings were opened
     private let folderButton = NSButton(title: "Mes vidéos", target: nil, action: nil)
 
     private var state = Capture.State.noAdapter
@@ -25,6 +29,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
         buildWindow()
+        settings.onChange = { [capture] in
+            capture.filters = $0.filters
+            capture.isSoundOn = $0.isSoundOn
+            capture.isBoostOn = $0.isBoostOn
+        }
+        settings.restore()
         capture.onFrame = { [monitor] in monitor.show($0, at: $1) }
         capture.onState = { [weak self] in self?.state = $0; self?.refresh() }
         capture.onRecordingFailed = { [weak self] in self?.saved($0, $1, interrupted: true) }
@@ -153,7 +163,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         window.title = "Magnétoscope SECAM"
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.contentMinSize = NSSize(width: 640, height: 544)
+        window.contentMinSize = Self.smallest
 
         message.font = .systemFont(ofSize: 24, weight: .medium)
         message.textColor = .white
@@ -167,33 +177,44 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         recordButton.font = .systemFont(ofSize: 16, weight: .semibold)
         recordButton.target = self
         recordButton.action = #selector(toggleRecording)
-        soundBox.state = .on
-        soundBox.target = self
-        soundBox.action = #selector(toggleSound)
-        boostBox.state = .off
-        boostBox.toolTip = "Renforce le son et réduit le souffle, à l'écoute et dans la vidéo enregistrée"
-        boostBox.target = self
-        boostBox.action = #selector(toggleBoost)
         folderButton.bezelStyle = .rounded
         folderButton.target = self
         folderButton.action = #selector(openFolder)
+        settingsButton.setButtonType(.pushOnPushOff)
+        settingsButton.bezelStyle = .rounded
+        settingsButton.toolTip = "Réglages de l'image et du son"
+        settingsButton.target = self
+        settingsButton.action = #selector(toggleSettings)
 
         let content = window.contentView!, spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let bar = NSStackView(views: [recordButton, status, spacer, soundBox, boostBox, folderButton])
+        let bar = NSStackView(views: [recordButton, status, spacer, folderButton, settingsButton])
         bar.spacing = 14
-        for view in [monitor, message, bar] { view.translatesAutoresizingMaskIntoConstraints = false; content.addSubview(view) }
+        let line = NSBox()
+        line.boxType = .separator
+        settings.wantsLayer = true
+        settings.layer?.masksToBounds = true
+        settingsWidth = settings.widthAnchor.constraint(equalToConstant: 0)
+        for view in [monitor, message, bar, settings, line] { view.translatesAutoresizingMaskIntoConstraints = false; content.addSubview(view) }
         NSLayoutConstraint.activate([
             monitor.topAnchor.constraint(equalTo: content.topAnchor),
             monitor.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            monitor.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            monitor.trailingAnchor.constraint(equalTo: settings.leadingAnchor),
+            settings.topAnchor.constraint(equalTo: content.topAnchor),
+            settings.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            settings.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            settingsWidth,
+            line.topAnchor.constraint(equalTo: content.topAnchor),
+            line.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            line.leadingAnchor.constraint(equalTo: settings.leadingAnchor),
+            line.widthAnchor.constraint(equalToConstant: 1),
             monitor.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -64),
             message.centerXAnchor.constraint(equalTo: monitor.centerXAnchor),
             message.centerYAnchor.constraint(equalTo: monitor.centerYAnchor),
             message.widthAnchor.constraint(lessThanOrEqualTo: monitor.widthAnchor, constant: -40),
             bar.centerYAnchor.constraint(equalTo: content.bottomAnchor, constant: -32),
             bar.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
-            bar.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            bar.trailingAnchor.constraint(equalTo: settings.leadingAnchor, constant: -20),
             recordButton.widthAnchor.constraint(equalToConstant: 160)
         ])
         window.center()
@@ -216,8 +237,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         NSApp.mainMenu = bar
     }
 
-    @objc private func toggleSound() { capture.isSoundOn = soundBox.state == .on }
-    @objc private func toggleBoost() { capture.isBoostOn = boostBox.state == .on }
+    /// Widens the window rather than shrinking the picture, as far as the screen allows.
+    @objc private func toggleSettings() {
+        let isOpen = settingsButton.state == .on, width = isOpen ? SettingsPanel.width : 0
+        var frame = window.frame
+        if !isOpen { frame.size.width -= widening; widening = 0 } else if !window.styleMask.contains(.fullScreen), let screen = window.screen?.visibleFrame {
+            widening = max(0, min(width, screen.width - frame.width))
+            frame.size.width += widening
+            frame.origin.x = max(screen.minX, min(frame.minX, screen.maxX - frame.width))
+        }
+        window.contentMinSize = NSSize(width: Self.smallest.width + width, height: Self.smallest.height)
+        frame.size.width = max(frame.width, window.contentMinSize.width)
+        settingsWidth.constant = width
+        if !window.styleMask.contains(.fullScreen) { window.setFrame(frame, display: true) }
+    }
     @objc private func toggleRaw() { capture.isRawOn.toggle() }
     @objc private func openFolder() { NSWorkspace.shared.open(Library.folder) }
 

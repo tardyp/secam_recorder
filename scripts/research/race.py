@@ -20,6 +20,7 @@ from scipy.ndimage import uniform_filter
 import filters
 import measure
 import metrics
+import stages
 from filters import Look
 
 ALPHA = 0.5
@@ -171,6 +172,7 @@ CANDIDATES = {
     "patches, 1 frame": lambda f: filters.patches(f, (0,)),
     "patches, 2 past": filters.patches,
     "patches, 2 past, strong": lambda f: filters.patches(f, hc=0.25),
+    "app": lambda f: [c for _, c in stages.restore(f, "colour-noise")],
     "patches, t±1": lambda f: filters.patches(f, (-1, 0, 1)),
     "patches, t±2": lambda f: filters.patches(f, (-2, -1, 0, 1, 2)),
 }

@@ -16,6 +16,7 @@ import filters
 import measure
 import metrics
 import race
+import stages
 
 LAGS, MARGIN = 32, 40       # luma samples
 AREAS = "all", "still", "moving", "edges", "dark"
@@ -69,6 +70,8 @@ CANDIDATES = {
     "4 past": lambda f: filters.luma_patches(f, (-4, -3, -2, -1), h=0.5),
     "2 past, ±1 line": lambda f: filters.luma_patches(f, lines=1, h=0.5),
     "2 past, ±1 line, gentle": lambda f: filters.luma_patches(f, lines=1),
+    "app": lambda f: [y for y, _ in stages.restore(f, "luma-noise")],
+    "app, next lines": lambda f: [y for y, _ in stages.restore(f, "luma-noise,next-lines")],
     "2 past, ±2 lines": lambda f: filters.luma_patches(f, lines=2, h=0.5),
 }
 

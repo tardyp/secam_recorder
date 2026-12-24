@@ -16,11 +16,22 @@ Ces adaptateurs « EasyCAP » récents, à puce MacroSilicon MS2107 ou MS2106E, 
 La vidéo est rangée dans votre dossier **Vidéos** (`~/Movies`). Le bouton **Mes vidéos** l'ouvre.
 
 - **Pour ne rien manquer du début**, cliquez sur Enregistrer *avant* de lancer la cassette : l'enregistrement démarre à la première image reçue. Si le magnétoscope affiche un menu ou de la neige, cela compte déjà comme une image.
-- **Son amplifié**, décoché au départ, renforce le son, très faible à la sortie de l'adaptateur, et réduit le souffle de la bande. Il agit sur l'écoute **et** sur la vidéo enregistrée. Cochez-le si le son est trop faible ; on peut le changer pendant un enregistrement.
-- **Son** coupe seulement le haut-parleur du Mac, pas le son enregistré.
 - Un titre déjà utilisé n'écrase rien : la nouvelle vidéo s'appelle « Noël 2 ».
 - Comptez environ **2,8 Go par heure**. Le Mac ne se met pas en veille pendant l'enregistrement.
 - Fermez QuickTime et les autres logiciels qui utilisent l'adaptateur.
+
+### Réglages
+
+Le bouton **Réglages** ouvre un volet à droite de l'image. Au premier lancement, l'image et le son sont laissés tels quels : cochez ce qui vous plaît, l'effet est immédiat. Sauf **Écouter sur le Mac**, ces réglages s'appliquent aussi à la vidéo enregistrée ; on peut les changer pendant un enregistrement, et l'application les retient.
+
+| Réglage | Effet | À savoir |
+|---|---|---|
+| **Réduire le bruit des couleurs** | efface les traînées colorées | le plus utile ; peut atténuer de très petites taches de couleur pâle |
+| **Couleurs plus nettes** | resserre les contours des couleurs | renforce le bruit : à essayer avec le précédent. Décochez-le si un halo apparaît autour des objets colorés |
+| **Réduire le grain de l'image** | calme le fourmillement | agit surtout là où rien ne bouge |
+| **Plus fort** | complète le précédent, même en mouvement | efface aussi les détails les plus fins, comme les cheveux |
+| **Écouter sur le Mac** | coupe ou remet le haut-parleur du Mac | ne change pas le son enregistré |
+| **Son amplifié** | renforce le son, très faible à la sortie de l'adaptateur, et réduit le souffle de la bande | cochez-le si le son est trop faible |
 
 ## Installation
 
@@ -74,8 +85,9 @@ flowchart TD
     C --> D[3. Démoduler la FM]
     D --> E[4. Identifier Db et Dr<br>et le signe de V]
     E --> F[5. Désaccentuer et nettoyer]
-    F --> G[6. Recomposer l'image]
-    B -->|luminance| G
+    F --> R[6. Réduire le bruit<br>selon les réglages]
+    B -->|luminance| R
+    R --> G[7. Recomposer l'image]
     G --> H[Aperçu en direct]
     G --> I[Fichier H.264 + AAC]
 ```
@@ -94,9 +106,15 @@ On en déduit $D_b = (f - 4{,}250)/0{,}230$ et $D_r = (f - 4{,}40625)/0{,}280$, 
 
 **5. Nettoyer.** On applique la désaccentuation du standard SECAM (85 kHz / 255 kHz). Les parasites typiques de la FM sont remplacés par la médiane des lignes voisines de même composante.
 
-**6. Recomposer.** Comme dans un téléviseur SECAM, chaque ligne reprend la composante manquante de ses voisines. La luminance est filtrée au-dessus de 3,4 MHz pour retirer le reste de sous-porteuse.
+**6. Réduire le bruit**, si les réglages le demandent. Le bruit change d'une ligne et d'une image à l'autre, alors que la scène change peu : une moyenne l'efface.
 
-Sur un MacBook Pro à Core i5-4278U, le décodage prend environ 9 ms par image, pour 40 ms disponibles.
+- *Couleurs* : chaque point est moyenné avec ceux de même composante des lignes voisines et des deux images précédentes. Un point ne compte que si ses alentours se ressemblent, en couleur et en luminance, au bruit près. Le niveau du bruit est mesuré en continu. Ainsi, ce qui bouge ne laisse pas de traînée.
+- *Netteté* : les magnétoscopes étalent les contours des couleurs sur environ 3 µs. Un filtre renforce les fréquences au-dessus de 100 kHz, 3 fois au plus.
+- *Grain* : la même moyenne, sur la luminance, avec les deux images précédentes et, pour **Plus fort**, les lignes voisines.
+
+**7. Recomposer.** Comme dans un téléviseur SECAM, chaque ligne reprend la composante manquante de ses voisines. La luminance est filtrée au-dessus de 3,4 MHz pour retirer le reste de sous-porteuse.
+
+Sur un MacBook Pro à Core i5-4278U, le décodage prend environ 9 ms par image, pour 40 ms disponibles. Avec tous les réglages de l'image, il faut 2 à 3 fois plus de temps (6 ms au lieu de 2,6 sur un Mac M1).
 
 ### Le son
 
@@ -137,7 +155,7 @@ ffplay -f s16le -ar 48000 -ch_layout stereo audio.pcm
 ### Limites
 
 - L'adaptateur n'envoie que 25 trames par seconde sur 50 : la définition verticale est réduite de moitié et les mouvements sont un peu moins fluides qu'à la télévision.
-- Il reste un peu de bruit de couleur, surtout dans les zones sombres.
+- Sans **Réduire le bruit des couleurs**, il reste du bruit de couleur, surtout visible dans les zones sombres.
 - L'application suppose que la cassette est en SECAM. Les couleurs d'une cassette PAL ou NTSC seraient fausses : pour celles-ci, QuickTime suffit.
 
 ## Compiler
@@ -160,8 +178,9 @@ L'application est créée dans `dist/`.
 | `MonitorView.swift` | aperçu en direct |
 | `Library.swift` | noms des fichiers |
 | `AppController.swift` | fenêtre et boutons |
+| `SettingsPanel.swift` | volet des réglages |
 
-Le décodage SECAM est dans `Sources/SecamCore` : `Decoder.swift` enchaîne les étapes de `Stages.swift`.
+Le décodage SECAM est dans `Sources/SecamCore` : `Decoder.swift` enchaîne les étapes de `Stages.swift`, puis `Restoration.swift` réduit le bruit.
 
 ### Tester le décodeur
 

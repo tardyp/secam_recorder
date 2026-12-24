@@ -88,6 +88,14 @@ public struct Snapshot {
         }
     }
 
+    /// Applies filters to `.luma` and `.repair` of a frame, which must follow the last one given to `restorer`.
+    public static func restore(_ frameDir: URL, with restorer: PictureRestorer, _ filters: PictureFilters) throws -> [Snapshot] {
+        let luma = try read(.luma, in: frameDir).plane("luma"), clean = try read(.repair, in: frameDir).plane("clean", rows: luma.height)
+        let picture = restorer.run(luma: luma, colour: clean, dbParity: try read(.tracking, in: frameDir).value("dbParity"),
+                                   phase: try read(.fieldLines, in: frameDir).value("phase"), filters: filters)
+        return [Snapshot(stage: .luma, arrays: ["luma": NpyArray(picture.luma)], meta: [:]), repair(clean: picture.colour, colour: clean)]
+    }
+
     // MARK: Contents
 
     public func array(_ name: String) throws -> NpyArray {

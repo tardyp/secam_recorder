@@ -14,6 +14,9 @@ public final class Decoder {
     /// Results of every stage for the latest frame, if `keepsStages`.
     public private(set) var last: FrameStages?
     public var keepsStages = false
+    /// May change from one frame to the next.
+    public var filters: PictureFilters = []
+    private let restorer = PictureRestorer()
 
     public init() {
         // Computed now rather than during the first frame.
@@ -41,7 +44,8 @@ public final class Decoder {
         let costs = LineTracker.costs(freq), (dbParity, sign) = LineTracker.track(costs)
         let colour = ColourFinish.run(freq: freq, dbParity: dbParity, sign: sign)
         let clean = ClickRepair.run(colour)
-        Compose.run(luma: luma, clean: clean, g: g, dbParity: dbParity, dst, dstStride)
+        let picture = restorer.run(luma: luma, colour: clean, dbParity: dbParity, phase: phase, filters: filters)
+        Compose.run(luma: picture.luma, clean: picture.colour, g: g, dbParity: dbParity, dst, dstStride)
         if keepsStages {
             last = FrameStages(errors: errors, phase: phase, fieldLuma: lines.luma, cb: lines.cb, cr: lines.cr, luma: luma,
                                re: bell.re, im: bell.im, freq: freq, costs: costs, dbParity: dbParity, sign: sign, colour: colour, clean: clean)
@@ -49,7 +53,7 @@ public final class Decoder {
     }
 }
 
-/// Everything the stages computed for one frame.
+/// Everything the stages computed for one frame, before `Decoder.filters`.
 public struct FrameStages {
     public let errors: [Float]
     public let phase: Int

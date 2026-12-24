@@ -26,9 +26,11 @@ final class Capture: NSObject {
     private var state: State?
     private var lastPicture = Date()
 
+    /// Applied to both the live and the recorded picture; safe to change while recording.
+    var filters: PictureFilters = [] { didSet { let new = filters; queue.async { self.decoder.filters = new } } }
     /// Applies to both the live and the recorded sound; safe to change while recording.
     var isBoostOn = false { didSet { let on = isBoostOn; queue.async { self.loudness.isOn = on } } }
-    var isSoundOn = true { didSet { queue.async { self.speaker.isOn = self.isSoundOn } } }
+    var isSoundOn = true { didSet { let on = isSoundOn; queue.async { self.speaker.isOn = on } } }
     /// Whether the next recording also saves the adapter's untouched data. Not to be changed while recording.
     var isRawOn = false {
         didSet {

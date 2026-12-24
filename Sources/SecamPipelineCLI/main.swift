@@ -9,13 +9,17 @@ func fail(_ message: String) -> Never {
     exit(2)
 }
 
+let filterNames: [(String, PictureFilters)] = [("colour-noise", .colourNoise), ("sharp-colour", .sharpColour), ("luma-noise", .lumaNoise), ("next-lines", .nextLines)]
+
 let usage = """
-usage: secam-pipeline decode <in.yuv> <out.yuv> [--frames START:END] [--bench]
+usage: secam-pipeline decode <in.yuv> <out.yuv> [--frames START:END] [--filters a,b,...] [--bench]
        secam-pipeline snapshot <in.yuv> --out <dir> [--frames START:END] [--stages a,b,...]
        secam-pipeline stage <name> --frame-dir <dir> [--out <dir>]
        secam-pipeline rerun --from <name> --frame-dir <dir> --out <dir>
+       secam-pipeline restore <dir of successive frame-*> --out <dir> --filters a,b,...
        secam-pipeline preview <frame-dir>
 stages: \(StageID.allCases.map { $0.name }.joined(separator: " "))
+filters: \(filterNames.map { $0.0 }.joined(separator: " "))
 """
 
 /// Positional arguments and `--name value` options; names in `flags` take no value.
@@ -69,6 +73,13 @@ final class FrameReader {
     }
 }
 
+func filters(_ text: String?) -> PictureFilters {
+    PictureFilters((text ?? "").split(separator: ",").map { name in
+        guard let filter = filterNames.first(where: { $0.0 == name }) else { fail("unknown filter \(name)\n\(usage)") }
+        return filter.1
+    })
+}
+
 /// Decodes from frame 0 whatever the range, so that the phase state is the app's.
 func decode(_ arguments: Arguments) {
     guard arguments.positional.count == 2 else { fail(usage) }
@@ -79,6 +90,7 @@ func decode(_ arguments: Arguments) {
     }
     guard let out = fopen(arguments.positional[1], "wb") else { fail("cannot write \(arguments.positional[1])") }
     let decoder = Decoder()
+    decoder.filters = filters(arguments["filters"])
     var src = [UInt8](repeating: 0, count: frameSize), dst = src
     var elapsed: UInt64 = 0, timed = 0
     for frame in 0..<range.upperBound {
@@ -144,6 +156,19 @@ func run(_ stages: [StageID], frameDir: URL, out: URL) throws {
     }
 }
 
+/// Applies filters to the results of the stages, for scripts/research.
+func restore(_ frames: URL, out: URL, _ filters: PictureFilters) throws {
+    let restorer = PictureRestorer()
+    let folders = try FileManager.default.contentsOfDirectory(at: frames, includingPropertiesForKeys: nil)
+        .filter { $0.lastPathComponent.hasPrefix("frame-") }.sorted { $0.path < $1.path }
+    guard !folders.isEmpty else { fail("no frame-* in \(frames.path)") }
+    for folder in folders where Snapshot.exists(.repair, in: folder) {
+        for result in try Snapshot.restore(folder, with: restorer, filters) {
+            try result.write(in: out.appendingPathComponent(folder.lastPathComponent), frame: Int(folder.lastPathComponent.dropFirst(6)) ?? 0)
+        }
+    }
+}
+
 func preview(_ frameDir: URL) throws {
     let stages = StageID.allCases.filter { Snapshot.exists($0, in: frameDir) }
     guard !stages.isEmpty else { fail("no stage in \(frameDir.path)") }
@@ -157,7 +182,7 @@ let command = CommandLine.arguments.dropFirst(), rest = command.dropFirst()
 do {
     switch command.first {
     case "decode":
-        decode(Arguments(rest, options: ["frames"], flags: ["bench"]))
+        decode(Arguments(rest, options: ["frames", "filters"], flags: ["bench"]))
     case "snapshot":
         try snapshot(Arguments(rest, options: ["out", "frames", "stages"]))
     case "stage":
@@ -168,6 +193,10 @@ do {
         let arguments = Arguments(rest, options: ["from", "frame-dir", "out"])
         guard arguments.positional.isEmpty, let from = arguments["from"], let frameDir = arguments["frame-dir"], let out = arguments["out"] else { fail(usage) }
         try run(Array(StageID.allCases.drop { $0 != stageID(from) }), frameDir: folder(frameDir), out: folder(out))
+    case "restore":
+        let arguments = Arguments(rest, options: ["out", "filters"])
+        guard arguments.positional.count == 1, let out = arguments["out"], let names = arguments["filters"] else { fail(usage) }
+        try restore(folder(arguments.positional[0]), out: folder(out), filters(names))
     case "preview":
         let arguments = Arguments(rest, options: [])
         guard arguments.positional.count == 1 else { fail(usage) }

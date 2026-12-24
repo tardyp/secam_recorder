@@ -59,6 +59,8 @@ flatter them; M1 uses real pairs, in still areas:
 | 2 past frames | 0.80 | 0.63 | 100 % |
 | 2 past frames, ±1 line | 0.45 | 0.49 | 66 % |
 
+- `app` in the races is the application's own code (`Restoration.swift`): 0.22, 0.32, 0.37 and 91 % for colour, 0.81 and 0.61 on moving
+  luma, i.e. the same as here within 0.03. It measures the noise as it goes.
 - Averaging luma over frames does little where the picture moves. Adding the next lines does more, but erases faint lines and fur.
 
 A real capture must settle whether there are halos or slow edges: `edges.py`.

@@ -2,9 +2,12 @@
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
+
+from metrics import CODES
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "testdata"))
 from secamlib.snapshots import frames, load, pipeline_bin, snapshot  # noqa: E402, F401
@@ -26,6 +29,22 @@ def write(out_frame_dir: Path, stage: str, arrays: dict, meta: dict) -> None:
     (folder / "meta.json").write_text(json.dumps(meta, indent=1, sort_keys=True))
     if folder.name in FOLDERS.values():
         subprocess.run([pipeline_bin(), "preview", out_frame_dir], check=True)
+
+
+def restore(looks, filters: str) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Luma and colour of successive looks (see filters.py) after the filters of the application."""
+    with tempfile.TemporaryDirectory() as folder:
+        for f in looks:
+            for stage, name, array, meta in (("luma", "luma", f.luma, {}), ("repair", "clean", f.colour / CODES, {}),
+                                             ("tracking", None, None, {"dbParity": f.parity}), ("field-lines", None, None, {"phase": 0})):
+                path = Path(folder, "in", f"frame-{f.number:06d}", FOLDERS[stage])
+                path.mkdir(parents=True)
+                if name:
+                    np.save(path / f"{name}.npy", np.ascontiguousarray(array, "<f4"))
+                (path / "meta.json").write_text(json.dumps(meta))
+        subprocess.run([pipeline_bin(), "restore", f"{folder}/in", "--out", f"{folder}/out", "--filters", filters], check=True)
+        results = [load(f) for f in frames(Path(folder, "out"))]
+    return [(r["luma"]["luma"], r["repair"]["clean"] * CODES) for r in results]
 
 
 def is_db(tracking: dict) -> np.ndarray:
