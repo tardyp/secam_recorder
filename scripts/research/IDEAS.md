@@ -10,6 +10,10 @@ The notes are in `.omp/scratch/`. To try an idea:
 `measure.py` alone writes the baseline and `test_data/reports/measurements.md`, i.e. the measurements each note asks for first.
 The baseline has no `00-input` nor `40-discriminator`: if you need them, get them with `secam-pipeline snapshot`.
 
+`--compare` judges the colour of `70-repair` (M1 to M4) and of `80-output` (M6), so an experiment must contain `70-repair`:
+- the result of a new `75-*` stage must also be written as `70-repair`, the only one that `80-output` reads;
+- changes of `20-luma` or `80-output` alone are not measured: apply the functions of `metrics.py` to their arrays.
+
 | Note → idea | Seam (reads → replaces) |
 |---|---|
 | AcquisitionAndLuma 1 banded luma shrinkage; 7 luma dropout repair; Temporal 3 recursive luma | `20-luma` → `20-luma` |

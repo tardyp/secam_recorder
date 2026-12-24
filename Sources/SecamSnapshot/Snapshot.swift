@@ -53,7 +53,9 @@ public struct Snapshot {
         case .fieldLines:
             let source = try input(.input), frame = try source.bytes("frame")
             let errors = Calibration.errors(frame, 2 * Decoder.width)
-            let phase = Calibration.choose(errors, previous: source.meta["previousPhase"] as? Int)
+            let previous = source.meta["previousPhase"] as? Int
+            guard previous.map(Geometry.all.indices.contains) ?? true else { throw SnapshotError("bad previousPhase \(previous!)") }
+            let phase = Calibration.choose(errors, previous: previous)
             let lines = FieldLines.run(frame, 2 * Decoder.width, Geometry.all[phase])
             return fieldLines(errors: errors, phase: phase, luma: lines.luma, cb: lines.cb, cr: lines.cr)
         case .luma:
@@ -177,6 +179,7 @@ public struct Snapshot {
             return Picture(height: n, panels: [panel(freq, map), panel(freq, offset: n, map)])
         case .tracking:
             let costs = try plane("costs"), dbParity: Int = try value("dbParity"), sign: [Int] = try value("sign")
+            guard sign.count == costs.height else { throw SnapshotError("\(stage.rawValue): \(sign.count) signs for \(costs.height) lines") }
             return Picture(height: costs.height, panels: [(80, { 64 * costs.data[$0 * 4 + $1 / 20] }), (10, { l, _ in l & 1 == dbParity ? 255 : 0 }),
                                                           (10, { l, _ in sign[l] > 0 ? 255 : 0 })])
         case .colour:

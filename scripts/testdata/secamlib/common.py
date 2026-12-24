@@ -44,9 +44,10 @@ def rf_to_video(rf: Path, out: Path, seed: int, options: dict, max_frames=None) 
     try:
         with (out / "decode.log").open("wb") as log:
             code = subprocess.run([DATA / "tools/vhs-decode", "--tape_format", "VHS", "--system", "SECAM", "--frequency", "40",
-                                   "--threads", "4", rf, work / "decoded"], stdout=log, stderr=log).returncode
-        if code == 2:
-            raise RuntimeError(f"vhs-decode refused its arguments, see {out / 'decode.log'}")
+                                   "--threads", "4", rf, work / "decoded"], stdout=log, stderr=log,
+                                  start_new_session=True).returncode     # Ctrl-C must not pass for unusable RF
+        if code == 2 or code < 0:
+            raise RuntimeError(f"vhs-decode refused its arguments or was killed ({code}), see {out / 'decode.log'}")
         if code != 0:
             raise ValueError(f"vhs-decode exited with {code}")
         if not (work / "decoded.tbc.json").exists():

@@ -103,7 +103,8 @@ def encode(base: Path, seed: int, cnr_db=None) -> None:
 def write_truth(path: Path, sim: dict) -> None:
     """The card as an ideal decoder would show it, with the geometry of `sim`."""
     t = (np.arange(WIDTH) - WIDTH / 2) / 13.5
-    with path.open("wb") as file:
+    temporary = path.with_suffix(".tmp")
+    with temporary.open("wb") as file:
         for n, frame in enumerate(sim["frames"]):
             position = field_line(np.arange(ROWS), sim["firstActiveFieldLine"], frame["phase"], frame["lineOffset"])
             low = np.floor(position).astype(int)
@@ -115,3 +116,4 @@ def write_truth(path: Path, sim: dict) -> None:
             out[:, 1::4] = 128 + 224 * 0.564 * b_y[:, ::2]
             out[:, 3::4] = 128 + 224 * 0.713 * r_y[:, ::2]
             file.write(np.clip(np.rint(out), 1, 254).astype(np.uint8).tobytes())
+    temporary.replace(path)

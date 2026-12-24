@@ -26,15 +26,17 @@ public struct Plane {
     /// `row` must fill each row; it runs on several threads.
     init(width: Int, height: Int, row: (Int, UnsafeMutablePointer<Float>) -> Void) {
         self.init(width: width, height: height, fill: { start in
-            DispatchQueue.concurrentPerform(iterations: height) { row($0, start + $0 * width) }
+            inParallel(height) { row($0, start + $0 * width) }
         })
     }
 
-    /// Two planes of the same size, filled together row by row.
-    static func pair(width: Int, height: Int, row: (Int, UnsafeMutablePointer<Float>, UnsafeMutablePointer<Float>) -> Void) -> (Plane, Plane) {
+    /// Two planes of the same size, given whole to each of the `parts`, which run on several threads and together must fill them.
+    static func pair(width: Int, height: Int, parts: Int, part: (Int, UnsafeMutablePointer<Float>, UnsafeMutablePointer<Float>) -> Void) -> (Plane, Plane) {
         var second: Plane?
         let first = Plane(width: width, height: height, fill: { p in
-            second = Plane(width: width, height: height) { row($0, p + $0 * width, $1) }
+            second = Plane(width: width, height: height, fill: { q in
+                inParallel(parts) { part($0, p, q) }
+            })
         })
         return (first, second!)
     }
@@ -52,6 +54,14 @@ public struct Plane {
     }
 
     func read<T>(_ body: (UnsafePointer<Float>) -> T) -> T { data.withUnsafeBufferPointer { body($0.baseAddress!) } }
+}
+
+/// Runs `body` for each line. Lines go to the threads in batches, because waking up for each one costs more than some stages.
+func inParallel(_ lines: Int, _ body: (Int) -> Void) {
+    let batch = 12
+    DispatchQueue.concurrentPerform(iterations: (lines + batch - 1) / batch) { b in
+        for l in b * batch..<min(lines, (b + 1) * batch) { body(l) }
+    }
 }
 
 func withUnsafeTemporary(_ count: Int, _ body: (UnsafeMutablePointer<Float>) -> Void) {

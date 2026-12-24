@@ -16,6 +16,8 @@ parser.add_argument("folder", type=Path)
 parser.add_argument("--name", required=True)
 args = parser.parse_args()
 
+if (CANDIDATES / f"own-{args.name}").exists():
+    raise SystemExit(f"{args.name} is already imported: choose another name, or delete {CANDIDATES / f'own-{args.name}'} and its chunks")
 path = (args.folder / "video.yuv").resolve()
 if not path.exists():
     raise SystemExit(f"{path} does not exist")

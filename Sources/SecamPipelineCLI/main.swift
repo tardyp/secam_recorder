@@ -73,6 +73,10 @@ final class FrameReader {
 func decode(_ arguments: Arguments) {
     guard arguments.positional.count == 2 else { fail(usage) }
     let reader = FrameReader(arguments.positional[0]), range = reader.range(arguments["frames"])
+    var from = stat(), to = stat()
+    if stat(arguments.positional[0], &from) == 0, stat(arguments.positional[1], &to) == 0, from.st_dev == to.st_dev, from.st_ino == to.st_ino {
+        fail("the output would overwrite the input")
+    }
     guard let out = fopen(arguments.positional[1], "wb") else { fail("cannot write \(arguments.positional[1])") }
     let decoder = Decoder()
     var src = [UInt8](repeating: 0, count: frameSize), dst = src

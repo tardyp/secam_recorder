@@ -5,6 +5,7 @@ cd "$(dirname "$0")/../../test_data"
 mkdir -p golden
 for video in chunks/*/video.yuv; do
     chunk="$(basename "$(dirname "$video")")"
+    [ -e "chunks/$chunk/index.csv" ] || continue       # incomplete
     [ -e "golden/$chunk.yuv" ] && continue
     end=$(($(stat -f %z "$video") / 829440))
     [ "$end" -gt 60 ] && end=60

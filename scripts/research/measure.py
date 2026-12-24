@@ -104,7 +104,9 @@ def temporal(base: Sequence, sequence: Sequence) -> dict:
     if longest:
         everywhere = base.still(sorted(base.frames))
         if everywhere.mean() > 0.01:
-            ratios = [metrics.temporal_ratios(np.stack([sequence.clean(n) for n in s]), everywhere) for s in longest]
+            first = next(iter(base.frames.values()))
+            flat = metrics.flat_mask(first["luma"]["luma"], first["repair"]["clean"])
+            ratios = [metrics.temporal_ratios(np.stack([sequence.clean(n) for n in s]), everywhere, flat) for s in longest]
             result["V8/V1"], result["V1/Vs"] = np.mean(ratios, axis=0)
     return result
 
@@ -210,6 +212,8 @@ def compare(root: Path, chunks: list[str], sigma: tuple[float, float]) -> str:
     for chunk in chunks:
         if not (root / chunk).exists():
             continue
+        if not all((f / stages.FOLDERS["repair"]).exists() for f in stages.frames(root / chunk)):
+            raise SystemExit(f"{root / chunk}: 70-repair is missing, and M1 to M4 are measured on it (see IDEAS.md)")
         base, trial = Sequence(dump(chunk)), Sequence(root / chunk, dump(chunk))
         base.frames = {n: f for n, f in base.frames.items() if n in trial.frames}
         if not base:

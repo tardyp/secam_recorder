@@ -153,6 +153,7 @@ def simulate(tbc: Tbc, out: Path, seed: int, fixed_phase=None, slips=None, field
         return stretch(y), stretch(z.real), stretch(v), np.abs(stretch(z)), truth
 
     out.mkdir(parents=True, exist_ok=True)
+    (out / "index.csv").unlink(missing_ok=True)     # written last: its presence means that the video is complete
     ahead = [chip_field(n) for n in range(min(5, count))]
     level = np.median(np.concatenate([a[3][40:536].ravel() for a in ahead]))
     if level < 1e-6:

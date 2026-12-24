@@ -4,7 +4,7 @@ import ssl
 import sys
 import time
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 # Python 3.13 rejects the certificate authorities of some company proxies for a formal defect.
@@ -47,7 +47,12 @@ def fetch_range(url: str, start: int, end: int, part: Path) -> None:
 
 
 def run_parallel(jobs, workers: int = 4) -> list:
-    """Runs the callables; raises the first error once all have finished."""
+    """Runs the callables; raises the first error once all have finished. Ctrl-C only waits for those already started."""
     with ThreadPoolExecutor(workers) as pool:
         futures = [pool.submit(job) for job in jobs]
+        try:
+            wait(futures)
+        except KeyboardInterrupt:
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
     return [future.result() for future in futures]

@@ -98,13 +98,19 @@ def M4_edge_width(profile) -> float:
     p = np.asarray(profile, float)
     ends = max(3, len(p) // 8)
     low, high = np.median(p[:ends]), np.median(p[-ends:])
+    if high - low < 1:              # codes: the edge is gone
+        return float("nan")
     p = (p - low) / (high - low)
+    if not np.isfinite(p).all() or p.max() < 0.9 or p.min() > 0.1:
+        return float("nan")
     middle = int(np.argmax(p >= 0.5))
 
     def crossing(i, level):         # between i and i + 1
         return i + (level - p[i]) / (p[i + 1] - p[i])
-    start = next(i for i in range(middle - 1, -1, -1) if p[i] <= 0.1)
-    end = next(i for i in range(middle - 1, len(p) - 1) if p[i + 1] >= 0.9)
+    start = next((i for i in range(middle - 1, -1, -1) if p[i] <= 0.1), None)
+    end = next((i for i in range(max(middle - 1, 0), len(p) - 1) if p[i + 1] >= 0.9), None)
+    if start is None or end is None:
+        return float("nan")
     return float(crossing(end, 0.9) - crossing(start, 0.1))
 
 
@@ -121,16 +127,18 @@ def M6_flat_fidelity(out, truth, mask) -> tuple[float, float]:
     return float(np.abs(a - b).max()), float(np.hypot(*a) / max(np.hypot(*b), 1e-9))
 
 
-def temporal_ratios(stack, static_mask) -> tuple[float, float]:
+def temporal_ratios(stack, static_mask, flat_mask) -> tuple[float, float]:
     """V8/V1 (1/8 if frames are independent) and V1/Vs (low if the noise is a fixed pattern) (TemporalMultiFrame, section 4).
 
-    `stack` holds successive looks at the same component. Vs is taken on the high-passed colour, and so is its V1.
+    `stack` holds successive looks at the same component. Vs is taken on the high-passed colour of the static areas that are
+    also flat, since picture detail would pass for a fixed pattern, and so is its V1; nan if there are few of them.
     """
     s = stack[:, static_mask]
     groups = s[:len(s) // 8 * 8].reshape(-1, 8, s.shape[1]).mean(axis=1)
     v8, v1 = groups.var(axis=0, ddof=1).mean(), s.var(axis=0, ddof=1).mean()
-    high = hp(stack)[:, static_mask]
-    return float(v8 / v1), float(high.var(axis=0, ddof=1).mean() / (high ** 2).mean())
+    both = static_mask & flat_mask
+    high = hp(stack)[:, both]
+    return float(v8 / v1), float(high.var(axis=0, ddof=1).mean() / (high ** 2).mean()) if both.mean() > 0.005 else float("nan")
 
 
 def carrier_level(frame) -> tuple[float, float]:

@@ -90,8 +90,9 @@ public enum Bell {
         let n = cb.height, h = half, pad = Coefficients.taps, before = Coefficients.tapsBefore
         let filterRe = Coefficients.shared.bellRe, filterIm = Coefficients.shared.bellIm
         return cb.read { cb in cr.read { cr in
-            Plane.pair(width: h, height: 2 * n) { row, fr, fi in
-                let v: Float = row < n ? 1 : -1, cb = cb + row % n * h, cr = cr + row % n * h
+            Plane.pair(width: h, height: 2 * n, parts: n) { l, re, im in
+                let cb = cb + l * h, cr = cr + l * h
+                let re0 = re + l * h, im0 = im + l * h, re1 = re0 + n * h, im1 = im0 + n * h
                 withUnsafeTemporary(2 * (h + 2 * pad)) { i in
                     let q = i + h + 2 * pad
                     for x in 0..<h + 2 * pad {
@@ -99,10 +100,15 @@ public enum Bell {
                         i[x] = inside ? cb[s] : 0
                         q[x] = inside ? cr[s] : 0
                     }
-                    for x in 0..<h { fr[x] = 0; fi[x] = 0 }
+                    for x in 0..<h { re0[x] = 0; im0[x] = 0; re1[x] = 0; im1[x] = 0 }
                     for k in 0..<pad {
                         let a = filterRe[k], b = filterIm[k], pi = i + pad + before - k, pq = q + pad + before - k
-                        for x in 0..<h { fr[x] += a * pi[x] - b * v * pq[x]; fi[x] += b * pi[x] + a * v * pq[x] }
+                        // Inverting V only changes the sign of its two products.
+                        for x in 0..<h {
+                            let ai = a * pi[x], bi = b * pi[x], aq = a * pq[x], bq = b * pq[x]
+                            re0[x] += ai - bq; im0[x] += bi + aq
+                            re1[x] += ai + bq; im1[x] += bi - aq
+                        }
                     }
                 }
             }
@@ -216,7 +222,7 @@ public enum Compose {
     public static func run(luma: Plane, clean: Plane, g: Geometry, dbParity: Int, _ dst: UnsafeMutablePointer<UInt8>, _ dstStride: Int) {
         let n = g.lines, w = width, h = half
         luma.read { luma in clean.read { clean in
-            DispatchQueue.concurrentPerform(iterations: Decoder.rows) { r in
+            inParallel(Decoder.rows) { r in
                 let p = g.position[r], i = min(Int(p), n - 2), f = p - Float(i)
                 let out = dst + r * dstStride, y0 = luma + i * w, y1 = y0 + w
                 for x in 0..<w { out[2 * x] = UInt8(max(1, min(254, y0[x] + (y1[x] - y0[x]) * f + 0.5))) }
