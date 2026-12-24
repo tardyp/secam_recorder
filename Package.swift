@@ -8,7 +8,8 @@ let package = Package(
     platforms: [.macOS(.v10_15)],
     targets: [
         .target(name: "SecamCore", swiftSettings: release),
+        .target(name: "SecamSnapshot", dependencies: ["SecamCore"]),
         .executableTarget(name: "SecamRecorder", dependencies: ["SecamCore"], swiftSettings: release),
-        .executableTarget(name: "secam-pipeline", dependencies: ["SecamCore"], path: "Sources/SecamPipelineCLI", swiftSettings: release)
+        .executableTarget(name: "secam-pipeline", dependencies: ["SecamCore", "SecamSnapshot"], path: "Sources/SecamPipelineCLI", swiftSettings: release)
     ]
 )

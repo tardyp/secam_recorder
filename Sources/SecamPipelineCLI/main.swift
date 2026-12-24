@@ -1,5 +1,6 @@
 import Foundation
 import SecamCore
+import SecamSnapshot
 
 let frameStride = 2 * Decoder.width, frameSize = frameStride * Decoder.rows
 
@@ -10,6 +11,11 @@ func fail(_ message: String) -> Never {
 
 let usage = """
 usage: secam-pipeline decode <in.yuv> <out.yuv> [--frames START:END] [--bench]
+       secam-pipeline snapshot <in.yuv> --out <dir> [--frames START:END] [--stages a,b,...]
+       secam-pipeline stage <name> --frame-dir <dir> [--out <dir>]
+       secam-pipeline rerun --from <name> --frame-dir <dir> --out <dir>
+       secam-pipeline preview <frame-dir>
+stages: \(StageID.allCases.map { $0.name }.joined(separator: " "))
 """
 
 /// Positional arguments and `--name value` options; names in `flags` take no value.
@@ -87,8 +93,82 @@ func decode(_ arguments: Arguments) {
     }
 }
 
-let command = CommandLine.arguments.dropFirst()
-switch command.first {
-case "decode": decode(Arguments(command.dropFirst(), options: ["frames"], flags: ["bench"]))
-default: fail(usage)
+func stageID(_ name: String) -> StageID {
+    guard let stage = StageID(name: name) else { fail("unknown stage \(name)\n\(usage)") }
+    return stage
 }
+
+func snapshot(_ arguments: Arguments) throws {
+    guard arguments.positional.count == 1, let out = arguments["out"] else { fail(usage) }
+    let reader = FrameReader(arguments.positional[0]), range = reader.range(arguments["frames"])
+    let stages = arguments["stages"].map { Set($0.split(separator: ",").map { stageID(String($0)) }) } ?? Set(StageID.allCases)
+    let decoder = Decoder()
+    decoder.keepsStages = true
+    var src = [UInt8](repeating: 0, count: frameSize), dst = src
+    for frame in 0..<range.upperBound {
+        reader.next(&src)
+        let isBlank = Decoder.isBlank(src, frameStride), previousPhase = decoder.previousPhase
+        if isBlank { dst = src } else { decoder.decode(src, frameStride, &dst, frameStride) }
+        guard frame >= range.lowerBound else { continue }
+        let results = [Snapshot.input(src, previousPhase: previousPhase, isBlank: isBlank)] + (isBlank ? [] : Snapshot.all(decoder.last!))
+            + [Snapshot.output(dst, isBlank: isBlank)]
+        let folder = URL(fileURLWithPath: out).appendingPathComponent(String(format: "frame-%06d", frame))
+        let colour = results.first { $0.stage == .colour }
+        for result in results where stages.contains(result.stage) { try result.write(in: folder, frame: frame, colour: colour) }
+    }
+}
+
+/// Runs stages one by one from the results found in `out`, or else in `frameDir`.
+func run(_ stages: [StageID], frameDir: URL, out: URL) throws {
+    let folders = out == frameDir ? [frameDir] : [out, frameDir]
+    func find(_ stage: StageID) throws -> Snapshot? {
+        try folders.first { Snapshot.exists(stage, in: $0) }.map { try Snapshot.read(stage, in: $0) }
+    }
+    // Plain screens are copied: only the output exists.
+    if let screen = try [StageID.input, .output].lazy.compactMap({ try find($0) }).first(where: { $0.isBlank }) {
+        guard stages.contains(.output) else { fail("\(frameDir.path) is a plain screen, without \(stages[0].rawValue)") }
+        return try Snapshot.output(screen.bytes("frame"), isBlank: true).write(in: out, frame: screen.meta["frame"] as? Int ?? 0)
+    }
+    for stage in stages {
+        var inputs: [StageID: Snapshot] = [:]
+        for id in stage.predecessors {
+            guard let input = try find(id) else { fail("missing \(id.rawValue) in \(folders.map { $0.path }.joined(separator: ", "))") }
+            inputs[id] = input
+        }
+        guard let first = stage.predecessors.first else { fail("\(stage.name) is not computed") }
+        try Snapshot.run(stage, on: inputs).write(in: out, frame: inputs[first]!.meta["frame"] as? Int ?? 0, colour: inputs[.colour])
+    }
+}
+
+func preview(_ frameDir: URL) throws {
+    let stages = StageID.allCases.filter { Snapshot.exists($0, in: frameDir) }
+    guard !stages.isEmpty else { fail("no stage in \(frameDir.path)") }
+    let colour = stages.contains(.colour) ? try Snapshot.read(.colour, in: frameDir) : nil
+    for stage in stages { try Snapshot.read(stage, in: frameDir).writePreview(in: frameDir, colour: colour) }
+}
+
+func folder(_ path: String) -> URL { URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL }
+
+let command = CommandLine.arguments.dropFirst(), rest = command.dropFirst()
+do {
+    switch command.first {
+    case "decode":
+        decode(Arguments(rest, options: ["frames"], flags: ["bench"]))
+    case "snapshot":
+        try snapshot(Arguments(rest, options: ["out", "frames", "stages"]))
+    case "stage":
+        let arguments = Arguments(rest, options: ["frame-dir", "out"])
+        guard arguments.positional.count == 1, let frameDir = arguments["frame-dir"] else { fail(usage) }
+        try run([stageID(arguments.positional[0])], frameDir: folder(frameDir), out: folder(arguments["out"] ?? frameDir))
+    case "rerun":
+        let arguments = Arguments(rest, options: ["from", "frame-dir", "out"])
+        guard arguments.positional.isEmpty, let from = arguments["from"], let frameDir = arguments["frame-dir"], let out = arguments["out"] else { fail(usage) }
+        try run(Array(StageID.allCases.drop { $0 != stageID(from) }), frameDir: folder(frameDir), out: folder(out))
+    case "preview":
+        let arguments = Arguments(rest, options: [])
+        guard arguments.positional.count == 1 else { fail(usage) }
+        try preview(folder(arguments.positional[0]))
+    default:
+        fail(usage)
+    }
+} catch { fail("\(error)") }

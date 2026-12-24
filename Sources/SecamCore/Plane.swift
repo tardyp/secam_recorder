@@ -1,0 +1,61 @@
+import Foundation
+
+/// One value per sample, row after row.
+public struct Plane {
+    public var width: Int
+    public var height: Int
+    public var data: [Float]
+
+    public init(width: Int, height: Int) {
+        self.init(width: width, height: height, data: [Float](repeating: 0, count: width * height))
+    }
+
+    public init(width: Int, height: Int, data: [Float]) {
+        precondition(data.count == width * height)
+        self.width = width; self.height = height; self.data = data
+    }
+
+    /// `fill` must write every sample.
+    private init(width: Int, height: Int, fill: (UnsafeMutablePointer<Float>) -> Void) {
+        self.init(width: width, height: height, data: Array(unsafeUninitializedCapacity: width * height) { buffer, count in
+            fill(buffer.baseAddress!)
+            count = width * height
+        })
+    }
+
+    /// `row` must fill each row; it runs on several threads.
+    init(width: Int, height: Int, row: (Int, UnsafeMutablePointer<Float>) -> Void) {
+        self.init(width: width, height: height, fill: { start in
+            DispatchQueue.concurrentPerform(iterations: height) { row($0, start + $0 * width) }
+        })
+    }
+
+    /// Two planes of the same size, filled together row by row.
+    static func pair(width: Int, height: Int, row: (Int, UnsafeMutablePointer<Float>, UnsafeMutablePointer<Float>) -> Void) -> (Plane, Plane) {
+        var second: Plane?
+        let first = Plane(width: width, height: height, fill: { p in
+            second = Plane(width: width, height: height) { row($0, p + $0 * width, $1) }
+        })
+        return (first, second!)
+    }
+
+    /// Three planes of the same height, filled together row by row.
+    static func together(widths a: Int, _ b: Int, _ c: Int, height: Int,
+                         row: (Int, UnsafeMutablePointer<Float>, UnsafeMutablePointer<Float>, UnsafeMutablePointer<Float>) -> Void) -> (Plane, Plane, Plane) {
+        var second: Plane?, third: Plane?
+        let first = Plane(width: a, height: height, fill: { p in
+            second = Plane(width: b, height: height, fill: { q in
+                third = Plane(width: c, height: height) { row($0, p + $0 * a, q + $0 * b, $1) }
+            })
+        })
+        return (first, second!, third!)
+    }
+
+    func read<T>(_ body: (UnsafePointer<Float>) -> T) -> T { data.withUnsafeBufferPointer { body($0.baseAddress!) } }
+}
+
+func withUnsafeTemporary(_ count: Int, _ body: (UnsafeMutablePointer<Float>) -> Void) {
+    let p = UnsafeMutablePointer<Float>.allocate(capacity: count)
+    defer { p.deallocate() }
+    body(p)
+}
