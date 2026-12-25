@@ -18,8 +18,12 @@ public struct Snapshot {
                  meta: ["phase": phase, "lines": luma.height, "errors": errors.map(Double.init)])
     }
 
-    static func tracking(costs: Plane, dbParity: Int, sign: [Int]) -> Snapshot {
-        Snapshot(stage: .tracking, arrays: ["costs": NpyArray(costs)], meta: ["dbParity": dbParity, "sign": sign])
+    static func tracking(costs: Plane, levels: Plane, dbParity: Int, sign: [Int]) -> Snapshot {
+        Snapshot(stage: .tracking, arrays: ["costs": NpyArray(costs), "levels": NpyArray(levels)], meta: ["dbParity": dbParity, "sign": sign])
+    }
+
+    static func carrier(re: Plane, im: Plane) -> Snapshot {
+        Snapshot(stage: .carrier, arrays: ["re": NpyArray(re), "im": NpyArray(im)], meta: [:])
     }
 
     static func repair(clean: Plane, colour: Plane) -> Snapshot {
@@ -36,7 +40,8 @@ public struct Snapshot {
          Snapshot(stage: .luma, arrays: ["luma": NpyArray(s.luma)], meta: [:]),
          Snapshot(stage: .bell, arrays: ["re": NpyArray(s.re), "im": NpyArray(s.im)], meta: [:]),
          Snapshot(stage: .discriminator, arrays: ["freq": NpyArray(s.freq)], meta: [:]),
-         tracking(costs: s.costs, dbParity: s.dbParity, sign: s.sign),
+         tracking(costs: s.costs, levels: s.levels, dbParity: s.dbParity, sign: s.sign),
+         carrier(re: s.carrierRe, im: s.carrierIm),
          Snapshot(stage: .colour, arrays: ["colour": NpyArray(s.colour)], meta: [:]),
          repair(clean: s.clean, colour: s.colour)]
     }
@@ -67,16 +72,23 @@ public struct Snapshot {
             let bell = try input(.bell), re = try bell.plane("re")
             return Snapshot(stage: stage, arrays: ["freq": NpyArray(Discriminator.run(re: re, im: try bell.plane("im", rows: re.height)))], meta: [:])
         case .tracking:
-            let costs = LineTracker.costs(try input(.discriminator).plane("freq")), (dbParity, sign) = LineTracker.track(costs)
-            return tracking(costs: costs, dbParity: dbParity, sign: sign)
+            let bell = try input(.bell), re = try bell.plane("re")
+            let costs = LineTracker.costs(try input(.discriminator).plane("freq", rows: re.height))
+            let levels = LineTracker.levels(re: re, im: try bell.plane("im", rows: re.height)), (dbParity, sign) = LineTracker.track(costs, levels)
+            return tracking(costs: costs, levels: levels, dbParity: dbParity, sign: sign)
+        case .carrier:
+            let lines = try input(.fieldLines), bell = try input(.bell), tracking = try input(.tracking), sign: [Int] = try tracking.value("sign")
+            let n = sign.count
+            let (re, im) = Carrier.run(cb: try lines.plane("cb", rows: n), cr: try lines.plane("cr", rows: n), re: try bell.plane("re", rows: 2 * n),
+                                       im: try bell.plane("im", rows: 2 * n), dbParity: try tracking.value("dbParity"), sign: sign)
+            return carrier(re: re, im: im)
         case .colour:
-            let tracking = try input(.tracking), sign: [Int] = try tracking.value("sign")
-            let freq = try input(.discriminator).plane("freq", rows: 2 * sign.count)
-            let colour = ColourFinish.run(freq: freq, dbParity: try tracking.value("dbParity"), sign: sign)
+            let (re, im) = try input(.carrier).carrier()
+            let colour = ColourFinish.run(freq: Discriminator.run(re: re, im: im), dbParity: try input(.tracking).value("dbParity"))
             return Snapshot(stage: stage, arrays: ["colour": NpyArray(colour)], meta: [:])
         case .repair:
-            let colour = try input(.colour).plane("colour")
-            return repair(clean: ClickRepair.run(colour), colour: colour)
+            let (re, im) = try input(.carrier).carrier(), colour = try input(.colour).plane("colour", rows: re.height)
+            return repair(clean: ClickRepair.run(colour, re: re, im: im), colour: colour)
         case .output:
             let phase: Int = try input(.fieldLines).value("phase")
             guard Geometry.all.indices.contains(phase) else { throw SnapshotError("bad phase \(phase)") }
@@ -88,15 +100,14 @@ public struct Snapshot {
         }
     }
 
-    /// Applies filters to `.luma` and `.repair` of a frame (and `.bell`, for halos), which must follow the last one given to `restorer`.
+    /// Applies filters to `.luma` and `.repair` of a frame (and `.carrier`, for halos), which must follow the last one given to `restorer`.
     public static func restore(_ frameDir: URL, with restorer: PictureRestorer, _ filters: PictureFilters) throws -> [Snapshot] {
-        let luma = try read(.luma, in: frameDir).plane("luma"), tracking = try read(.tracking, in: frameDir), dbParity: Int = try tracking.value("dbParity")
+        let luma = try read(.luma, in: frameDir).plane("luma"), dbParity: Int = try read(.tracking, in: frameDir).value("dbParity")
         var clean = try read(.repair, in: frameDir).plane("clean", rows: luma.height)
         if filters.contains(.halos) {
-            let bell = try read(.bell, in: frameDir), sign: [Int] = try tracking.value("sign")
-            guard sign.count == luma.height else { throw SnapshotError("\(sign.count) signs for \(luma.height) lines") }
-            let freq = Discriminator.run(re: try bell.plane("re", rows: 2 * sign.count), im: try bell.plane("im", rows: 2 * sign.count))
-            clean = ClickRepair.run(ColourFinish.run(freq: DeckBell.run(freq, dbParity: dbParity, sign: sign), dbParity: dbParity, sign: sign))
+            let (re, im) = try read(.carrier, in: frameDir).carrier(rows: luma.height)
+            let freq = DeckBell.run(Discriminator.run(re: re, im: im), dbParity: dbParity)
+            clean = ClickRepair.run(ColourFinish.run(freq: freq, dbParity: dbParity), re: re, im: im)
         }
         let picture = restorer.run(luma: luma, colour: clean, dbParity: dbParity,
                                    phase: try read(.fieldLines, in: frameDir).value("phase"), filters: filters)
@@ -113,11 +124,16 @@ public struct Snapshot {
     /// Files may come from other programs, and the stages do not check their inputs.
     func plane(_ name: String, rows: Int? = nil) throws -> Plane {
         guard let plane = Plane(try array(name)) else { throw SnapshotError("\(stage.rawValue): \(name).npy is not <f4") }
-        let width = stage == .tracking ? 4 : name == "luma" ? Decoder.width : Decoder.half
+        let width = name == "costs" ? 4 : name == "levels" ? 2 : name == "luma" ? Decoder.width : Decoder.half
         guard plane.width == width, plane.height == rows ?? plane.height else {
             throw SnapshotError("\(stage.rawValue): \(name).npy is \(plane.height)x\(plane.width), expected \(rows.map(String.init) ?? "n")x\(width)")
         }
         return plane
+    }
+
+    private func carrier(rows: Int? = nil) throws -> (re: Plane, im: Plane) {
+        let re = try plane("re", rows: rows)
+        return (re, try plane("im", rows: re.height))
     }
 
     public func bytes(_ name: String) throws -> [UInt8] {
@@ -197,6 +213,9 @@ public struct Snapshot {
             guard sign.count == costs.height else { throw SnapshotError("\(stage.rawValue): \(sign.count) signs for \(costs.height) lines") }
             return Picture(height: costs.height, panels: [(80, { 64 * costs.data[$0 * 4 + $1 / 20] }), (10, { l, _ in l & 1 == dbParity ? 255 : 0 }),
                                                           (10, { l, _ in sign[l] > 0 ? 255 : 0 })])
+        case .carrier:
+            let (re, im) = try carrier(), h = re.width
+            return Picture(height: re.height, panels: [(h, { 4 * hypotf(re.data[$0 * h + $1], im.data[$0 * h + $1]) })])
         case .colour:
             let colour = try plane("colour")
             return Picture(height: colour.height, panels: [panel(colour) { 128 + 64 * $0 }])

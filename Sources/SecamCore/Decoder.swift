@@ -41,15 +41,18 @@ public final class Decoder {
         let luma = LumaFilter.run(lines.luma)
         let bell = Bell.run(cb: lines.cb, cr: lines.cr)
         let freq = Discriminator.run(re: bell.re, im: bell.im)
-        let costs = LineTracker.costs(freq), (dbParity, sign) = LineTracker.track(costs)
-        let steady = filters.contains(.halos) ? DeckBell.run(freq, dbParity: dbParity, sign: sign) : freq
-        let colour = ColourFinish.run(freq: steady, dbParity: dbParity, sign: sign)
-        let clean = ClickRepair.run(colour)
+        let costs = LineTracker.costs(freq), levels = LineTracker.levels(re: bell.re, im: bell.im)
+        let (dbParity, sign) = LineTracker.track(costs, levels)
+        let carrier = Carrier.run(cb: lines.cb, cr: lines.cr, re: bell.re, im: bell.im, dbParity: dbParity, sign: sign)
+        let steady = Discriminator.run(re: carrier.re, im: carrier.im)
+        let colour = ColourFinish.run(freq: filters.contains(.halos) ? DeckBell.run(steady, dbParity: dbParity) : steady, dbParity: dbParity)
+        let clean = ClickRepair.run(colour, re: carrier.re, im: carrier.im)
         let picture = restorer.run(luma: luma, colour: clean, dbParity: dbParity, phase: phase, filters: filters)
         Compose.run(luma: picture.luma, clean: picture.colour, g: g, dbParity: dbParity, dst, dstStride)
         if keepsStages {
             last = FrameStages(errors: errors, phase: phase, fieldLuma: lines.luma, cb: lines.cb, cr: lines.cr, luma: luma,
-                               re: bell.re, im: bell.im, freq: freq, costs: costs, dbParity: dbParity, sign: sign, colour: colour, clean: clean)
+                               re: bell.re, im: bell.im, freq: freq, costs: costs, levels: levels, dbParity: dbParity, sign: sign,
+                               carrierRe: carrier.re, carrierIm: carrier.im, colour: colour, clean: clean)
         }
     }
 }
@@ -58,8 +61,8 @@ public final class Decoder {
 public struct FrameStages {
     public let errors: [Float]
     public let phase: Int
-    public let fieldLuma, cb, cr, luma, re, im, freq, costs: Plane
+    public let fieldLuma, cb, cr, luma, re, im, freq, costs, levels: Plane
     public let dbParity: Int
     public let sign: [Int]
-    public let colour, clean: Plane
+    public let carrierRe, carrierIm, colour, clean: Plane
 }

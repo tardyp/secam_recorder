@@ -41,24 +41,20 @@ final class DeckBellTests: XCTestCase {
         }
     }
 
-    /// Edges of colour come back as they were recorded, on lines of both components and both V signs.
+    /// Edges of colour come back as they were recorded, on lines of both components.
     func testHalosAreRemoved() {
         let truth = [(Coefficients.dbRest, 0.10), (Coefficients.drRest, -0.10)].map { rest, step in
             (0..<720).map { Double(rest) + ((300..<560).contains($0) ? step : 0) }
         }
-        let tape = truth.map(played), start = 160, sign = [1, 1, -1, -1], n = sign.count
-        var data = [Float](repeating: 9, count: 2 * n * h)         // the other V sign gives nonsense
-        for l in 0..<n {
-            let isDb = l & 1 == 0, row = isDb == (sign[l] > 0) ? l : n + l
-            for x in 0..<h { data[row * h + x] = Float(tape[l & 1][start + x]) }
-        }
-        let result = DeckBell.run(Plane(width: h, height: 2 * n, data: data), dbParity: 0, sign: sign)
-        for l in 0..<n {
-            let isDb = l & 1 == 0, row = isDb == (sign[l] > 0) ? l : n + l, step = isDb ? 0.10 : -0.10
+        let tape = truth.map(played), start = 160
+        let data = (0..<2).flatMap { l in (0..<h).map { Float(tape[l][start + $0]) } }
+        let result = DeckBell.run(Plane(width: h, height: 2, data: data), dbParity: 0)
+        for l in 0..<2 {
+            let step = l == 0 ? 0.10 : -0.10
             /// Colour from 0 to 1 across the edges, at x = 140 and beyond the end of the line.
-            func profile(_ value: (Int) -> Double) -> [Double] { (40..<h).map { (value($0) - truth[l & 1][start]) / step } }
+            func profile(_ value: (Int) -> Double) -> [Double] { (40..<h).map { (value($0) - truth[l][start]) / step } }
             func error(_ p: [Double]) -> Double { (zip(p, 40...).reduce(0) { $0 + pow($1.0 - ($1.1 < 140 ? 0 : 1), 2) } / Double(p.count)).squareRoot() }
-            let before = profile { tape[l & 1][start + $0] }, after = profile { Double(result.data[row * h + $0]) }
+            let before = profile { tape[l][start + $0] }, after = profile { Double(result.data[l * h + $0]) }
             XCTAssertGreaterThan(before.max()!, 1.5)
             // What is left comes from the amplitude, which the player lost.
             XCTAssertLessThan(after.max()!, 1.07)
@@ -71,7 +67,7 @@ final class DeckBellTests: XCTestCase {
     func testEvenColoursAreKept() {
         for (parity, rest) in [(0, Coefficients.dbRest), (1, Coefficients.drRest)] {
             for f in [rest, rest - 0.23, rest + 0.23] {
-                let result = DeckBell.run(Plane(width: h, height: 2, data: [Float](repeating: f, count: 2 * h)), dbParity: parity, sign: [parity == 0 ? 1 : -1])
+                let result = DeckBell.run(Plane(width: h, height: 1, data: [Float](repeating: f, count: h)), dbParity: parity)
                 for x in (f == rest ? 0 : 250)..<h { XCTAssertEqual(result.data[x], f, accuracy: 1e-3) }
             }
         }
@@ -81,8 +77,8 @@ final class DeckBellTests: XCTestCase {
     func testNoiseStaysFinite() {
         var generator = SystemRandomNumberGenerator()
         for level: Float in [0, 3.375] {
-            let data = (0..<2 * h).map { _ in level == 0 ? 0 : Float.random(in: -level...level, using: &generator) }
-            let result = DeckBell.run(Plane(width: h, height: 2, data: data), dbParity: 0, sign: [-1])
+            let data = (0..<h).map { _ in level == 0 ? 0 : Float.random(in: -level...level, using: &generator) }
+            let result = DeckBell.run(Plane(width: h, height: 1, data: data), dbParity: 0)
             XCTAssertTrue(result.data.allSatisfy { $0.isFinite && abs($0) < 14 })
         }
     }

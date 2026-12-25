@@ -157,16 +157,44 @@ public enum LineTracker {
         }
     }
 
+    /// Logarithm of the size of the carrier on each line, with V sign + and -.
+    public static func levels(re: Plane, im: Plane) -> Plane {
+        let n = re.height / 2, h = re.width, count = 39
+        return re.read { re in im.read { im in
+            Plane(width: 2, height: n) { l, level in
+                withUnsafeTemporary(count) { v in
+                    var sorted = UnsafeMutableBufferPointer(start: v, count: count)
+                    for s in 0..<2 {
+                        let row = (s * n + l) * h + 12
+                        for i in 0..<count { let a = re[row + 8 * i], b = im[row + 8 * i]; v[i] = (a * a + b * b).squareRoot() }
+                        sorted.sort()
+                        level[s] = logf(max(v[count / 2], 1e-3))
+                    }
+                }
+            }
+        } }
+    }
+
     /// Viterbi search. Returns the Db line parity and, per line, the V sign that applies to Db.
-    public static func track(_ costs: Plane) -> (dbParity: Int, sign: [Int]) {
-        let n = costs.height, cost = costs.data
+    ///
+    /// In saturated blue, the frequency is about as plausible with the wrong sign. The bell then gives different sizes to Db and Dr lines,
+    /// whereas they are the same with the right one. The sizes tell that there is a slip, but not exactly where: its own line has an odd one.
+    public static func track(_ costs: Plane, _ levels: Plane) -> (dbParity: Int, sign: [Int]) {
+        let n = costs.height, cost = costs.data, level = levels.data
         var best: (Float, Int, [Int])?
         for parity in 0..<2 {
-            var d: [Float] = [0, 0], back = [[Int]](repeating: [0, 1], count: n)
+            var d: [Float] = [0, 0], back = [[Int]](repeating: [0, 1], count: n), size: [Float] = [0, 0]
             for l in 0..<n {
-                let e = l & 1 == parity ? [cost[4 * l], cost[4 * l + 2]] : [cost[4 * l + 3], cost[4 * l + 1]]
-                if l > 0 { for j in 0..<2 where d[1 - j] + 3 < d[j] { back[l][j] = 1 - j } }
-                d = (0..<2).map { d[back[l][$0]] + (back[l][$0] == $0 ? 0 : 3) + e[$0] }
+                let isDb = l & 1 == parity
+                let e = isDb ? [cost[4 * l], cost[4 * l + 2]] : [cost[4 * l + 3], cost[4 * l + 1]]
+                let now = isDb ? [level[2 * l], level[2 * l + 1]] : [level[2 * l + 1], level[2 * l]]
+                if l > 0 {
+                    let stay = (0..<2).map { d[$0] + max(0, min(1, abs(now[$0] - size[$0]) - 0.3)) }
+                    for j in 0..<2 where d[1 - j] + 3 < stay[j] { back[l][j] = 1 - j }
+                    d = (0..<2).map { back[l][$0] == $0 ? stay[$0] : d[1 - $0] + 3 }
+                }
+                for j in 0..<2 { d[j] += e[j] }
+                size = now
             }
             var j = d[0] <= d[1] ? 0 : 1
             let total = d[j]
@@ -174,12 +202,49 @@ public enum LineTracker {
             for l in stride(from: n - 1, through: 0, by: -1) { sign[l] = j == 0 ? 1 : -1; j = back[l][j] }
             if best == nil || total < best!.0 { best = (total, parity, sign) }
         }
-        return (best!.1, best!.2)
+        return (best!.1, placeSlips(best!.2, dbParity: best!.1, cost))
     }
 
-    /// Row where line `l` of `lines` was demodulated with the chosen V sign.
-    static func row(_ l: Int, of lines: Int, dbParity: Int, sign: [Int]) -> Int {
-        (l & 1 == dbParity) == (sign[l] > 0) ? l : lines + l
+    /// Moves each change of sign by 3 lines at most, to where the frequencies are the most plausible.
+    private static func placeSlips(_ sign: [Int], dbParity: Int, _ cost: [Float]) -> [Int] {
+        let n = sign.count
+        func costOf(_ l: Int, _ s: Int) -> Float { cost[4 * l + (l & 1 == dbParity ? (s > 0 ? 0 : 2) : (s > 0 ? 3 : 1))] }
+        var result = sign, previous = 0, slip = 1
+        while let l = (slip..<n).first(where: { sign[$0] != sign[$0 - 1] }) {
+            slip = (l + 1..<n).first { sign[$0] != sign[$0 - 1] } ?? n
+            let before = sign[l - 1], first = max(l - 3, previous + 1), last = min(l + 3, slip - 1)
+            var total: Float = 0, least: Float = 0, place = first
+            for t in first..<last {         // from a slip at t to one at t + 1
+                total += costOf(t, before) - costOf(t, -before)
+                if total < least { least = total; place = t + 1 }
+            }
+            for t in first..<last { result[t] = t < place ? before : -before }
+            previous = place
+        }
+        return result
+    }
+}
+
+/// The filtered carrier of each line with the V sign that the tracker chose, as if it had been at rest before the line.
+///
+/// `Bell` starts each line from nothing: its own frequency, between those of Db and Dr at rest, then tints the left of the picture.
+public enum Carrier {
+    public static func run(cb: Plane, cr: Plane, re: Plane, im: Plane, dbParity: Int, sign: [Int]) -> (re: Plane, im: Plane) {
+        let n = cb.height, h = cb.width, filters = Coefficients.shared
+        return cb.read { cb in cr.read { cr in re.read { re in im.read { im in
+            Plane.pair(width: h, height: n, parts: n) { l, outRe, outIm in
+                let isDb = l & 1 == dbParity, isPositive = isDb == (sign[l] > 0)
+                let from = (isPositive ? l : n + l) * h, to = l * h, v: Float = isPositive ? 1 : -1
+                for x in 0..<h { outRe[to + x] = re[from + x]; outIm[to + x] = im[from + x] }
+                var size: Float = 0
+                for x in 0..<8 { size += hypotf(cb[to + x], cr[to + x]) / 8 }
+                let scale = size / max(hypotf(cb[to], cr[to]), 1e-6), c = cb[to] * scale, s = v * cr[to] * scale
+                for (x, onset) in (isDb ? filters.dbOnset : filters.drOnset).enumerated() {
+                    outRe[to + x] += c * onset.re - s * onset.im
+                    outIm[to + x] += c * onset.im + s * onset.re
+                }
+            }
+        } } } }
     }
 }
 
@@ -189,22 +254,19 @@ public enum LineTracker {
 /// multiplying by 4 again. Here only the phase is left, but that carrier had a constant amplitude, so it can be made again from it.
 /// On a player that has the bell, this would smear colours by about 2 us.
 public enum DeckBell {
-    /// Only the rows of `freq` that the tracker chose are computed; the others are 0.
-    public static func run(_ freq: Plane, dbParity: Int, sign: [Int]) -> Plane {
-        let n = freq.height / 2, h = freq.width
+    public static func run(_ freq: Plane, dbParity: Int) -> Plane {
+        let h = freq.width, n = freq.height
         // Bell (1 + j1.26F) / (1 + j16F), which near its centre is a filter with one pole of the carrier at baseband.
         let centre = 4.286, t = 2 * Coefficients.rate * 2 / (2 * .pi * centre / 4), t1 = 16 * t, t2 = 1.26 * t
         let b0 = Float((1 + t2) / (1 + t1)), b1 = Float((1 - t2) / (1 + t1)), a1 = Float((1 - t1) / (1 + t1))
         let rest = Float(centre - Coefficients.carrier), turn = Float(2 * .pi / (4 * Coefficients.rate))    // radians per MHz
         let lowest = Float(3.85 - Coefficients.carrier), highest = Float(4.80 - Coefficients.carrier)
         return freq.read { freq in
-            Plane(width: h, height: 2 * n) { row, out in
-                for x in 0..<h { out[x] = 0 }
-                guard row == LineTracker.row(row % n, of: n, dbParity: dbParity, sign: sign) else { return }
-                let f = freq + row * h
+            Plane(width: h, height: n) { l, out in
+                let f = freq + l * h
                 func step(_ x: Int) -> Float { (max(lowest, min(highest, f[x])) - rest) * turn }
                 // Before the line, during blanking, the carrier was at rest.
-                let w = ((row % n) & 1 == dbParity ? Coefficients.dbRest : Coefficients.drRest) * turn - rest * turn, c = cosf(w), s = sinf(w)
+                let w = (l & 1 == dbParity ? Coefficients.dbRest : Coefficients.drRest) * turn - rest * turn, c = cosf(w), s = sinf(w)
                 var xr = c, xi = -s
                 let ur = b0 + b1 * c, ui = -b1 * s, dr = 1 + a1 * c, di = -a1 * s, size = dr * dr + di * di
                 let gr = (ur * dr + ui * di) / size, gi = (ui * dr - ur * di) / size
@@ -223,12 +285,12 @@ public enum DeckBell {
 
 /// Frequency to normalised Db or Dr, band-limited and de-emphasised.
 public enum ColourFinish {
-    public static func run(freq: Plane, dbParity: Int, sign: [Int]) -> Plane {
-        let n = freq.height / 2, h = freq.width
+    public static func run(freq: Plane, dbParity: Int) -> Plane {
+        let h = freq.width, n = freq.height
         let filter = Coefficients.shared, taps = filter.colour, b0 = filter.b0, b1 = filter.b1, a1 = filter.a1
         return freq.read { freq in
             Plane(width: h, height: n) { l, out in
-                let isDb = l & 1 == dbParity, f = freq + LineTracker.row(l, of: n, dbParity: dbParity, sign: sign) * h
+                let isDb = l & 1 == dbParity, f = freq + l * h
                 let rest = isDb ? Coefficients.dbRest : Coefficients.drRest, scale: Float = isDb ? 1 / 0.23 : 1 / 0.28
                 withUnsafeTemporary(h + 8) { t in
                     for x in 0..<h + 8 { t[x] = max(-1.6, min(1.6, (f[max(0, min(h - 1, x - 4))] - rest) * scale)) }
@@ -243,11 +305,12 @@ public enum ColourFinish {
     }
 }
 
-/// Replaces FM clicks and dropouts using the neighbouring lines of the same component.
+/// Replaces FM clicks, then dropouts, using the neighbouring lines of the same component.
 public enum ClickRepair {
-    public static func run(_ colour: Plane) -> Plane {
+    /// `re` and `im` are the results of `Carrier`.
+    public static func run(_ colour: Plane, re: Plane, im: Plane) -> Plane {
         let n = colour.height, h = colour.width
-        return colour.read { colour in
+        let steady = colour.read { colour in
             Plane(width: h, height: n) { l, o in
                 let c = colour + l * h, a = colour + (l >= 2 ? l - 2 : l) * h, b = colour + (l + 2 < n ? l + 2 : l) * h
                 for x in 0..<h {
@@ -256,6 +319,49 @@ public enum ClickRepair {
                 }
             }
         }
+        // A dropout often lasts several lines, so that the median is wrong too: what tells the good ones is the size of their carrier.
+        let strength = strength(re: re, im: im)
+        return steady.read { steady in strength.read { strength in
+            Plane(width: h, height: n) { l, o in
+                let near = [(-4, Float(0.3)), (-2, 1), (2, 1), (4, 0.3)].filter { l + $0.0 >= 0 && l + $0.0 < n }
+                let c = steady + l * h, own = strength + l * h
+                for x in 0..<h {
+                    guard own[x] < 0.6 else { o[x] = c[x]; continue }
+                    var sum: Float = 0, weights: Float = 0
+                    for (down, share) in near {
+                        let i = down * h + x, w = share * own[i] * own[i]
+                        sum += w * c[i]; weights += w
+                    }
+                    // All of it below 0.3, unless the neighbours are no better.
+                    let part = min((0.6 - own[x]) / 0.3, 1) / (weights + own[x] * own[x] + 1e-4)
+                    o[x] = c[x] + part * (sum - weights * c[x])
+                }
+            }
+        } }
+    }
+
+    /// Size of the carrier, 1 being the usual one of the picture and the most, or the smallest in the last 2 us:
+    /// the de-emphasis spreads what a dropout leaves.
+    private static func strength(re: Plane, im: Plane) -> Plane {
+        let n = re.height, h = re.width
+        var sizes = stride(from: 0, to: re.data.count, by: 97).map { hypotf(re.data[$0], im.data[$0]) }
+        sizes.sort()
+        let scale = 1 / max(sizes[sizes.count / 2], 1e-3)
+        return re.read { re in im.read { im in
+            Plane(width: h, height: n) { l, out in
+                withUnsafeTemporary(2 * h) { size in
+                    let mean = size + h, re = re + l * h, im = im + l * h
+                    for x in 0..<h { size[x] = scale * (re[x] * re[x] + im[x] * im[x]).squareRoot() }
+                    for x in 0..<h {
+                        mean[x] = (size[max(x - 2, 0)] + size[max(x - 1, 0)] + size[x] + size[min(x + 1, h - 1)] + size[min(x + 2, h - 1)]) / 5
+                        out[x] = 1
+                    }
+                    for back in -1...13 {
+                        for x in max(back, 0)..<min(h + back, h) { out[x] = mean[x - back] < out[x] ? mean[x - back] : out[x] }
+                    }
+                }
+            }
+        } }
     }
 }
 

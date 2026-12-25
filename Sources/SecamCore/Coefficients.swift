@@ -12,6 +12,8 @@ public struct Coefficients {
     public static let tapsBefore = 6, taps = 49
 
     public let bellRe, bellIm, luma, colour: [Float]
+    /// What the bell filter gives at the start of a line for the carrier at rest before it, with a size of 1 and phase 0 on the first sample.
+    let dbOnset, drOnset: [(re: Float, im: Float)]
     /// Video de-emphasis.
     public let b0, b1, a1: Float
 
@@ -26,6 +28,7 @@ public struct Coefficients {
             let g = lp.enumerated().reduce(0) { $0 + $1.element * cos(2 * .pi * f / Self.rate * Double($1.offset - 3)) }
             spectrum.append((g * (1 + 1.26 * 16 * x * x) / d, g * (1.26 - 16) * x / d))
         }
+        var taps = [(Double, Double)]()
         for t in 0..<Self.taps {
             var r = 0.0, i = 0.0
             for k in 0..<n {
@@ -33,9 +36,22 @@ public struct Coefficients {
                 r += spectrum[k].0 * cos(a) - spectrum[k].1 * sin(a)
                 i += spectrum[k].0 * sin(a) + spectrum[k].1 * cos(a)
             }
+            taps.append((r / Double(n), i / Double(n)))
             re.append(Float(r / Double(n))); im.append(Float(i / Double(n)))
         }
         bellRe = re; bellIm = im
+        func onset(_ rest: Float) -> [(re: Float, im: Float)] {
+            (0..<Self.taps - Self.tapsBefore - 1).map { x in
+                var r = 0.0, i = 0.0
+                for t in x + Self.tapsBefore + 1..<Self.taps {
+                    let a = 2 * .pi * Double(rest) / Self.rate * Double(x + Self.tapsBefore - t)
+                    r += taps[t].0 * cos(a) - taps[t].1 * sin(a)
+                    i += taps[t].0 * sin(a) + taps[t].1 * cos(a)
+                }
+                return (Float(r), Float(i))
+            }
+        }
+        dbOnset = onset(Self.dbRest); drOnset = onset(Self.drRest)
         luma = Self.lowpass(31, 3.4, 13.5).map(Float.init)
         colour = Self.lowpass(9, 1.3, Self.rate).map(Float.init)
         // Video de-emphasis (1 + jf/255k) / (1 + jf/85k).

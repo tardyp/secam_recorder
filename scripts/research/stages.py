@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "testdata"))
 from secamlib.snapshots import frames, load, pipeline_bin, snapshot  # noqa: E402, F401
 
 FOLDERS = {folder.split("-", 1)[1]: folder for folder in
-           ("00-input", "10-field-lines", "20-luma", "30-bell", "40-discriminator", "50-tracking", "60-colour", "70-repair", "80-output")}
+           ("00-input", "10-field-lines", "20-luma", "30-bell", "40-discriminator", "50-tracking", "55-carrier", "60-colour", "70-repair", "80-output")}
 TYPES = {"f": "<f4", "u": "|u1", "i": "<i4"}
 
 

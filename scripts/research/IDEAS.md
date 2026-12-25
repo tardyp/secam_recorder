@@ -20,8 +20,8 @@ The baseline has no `00-input` nor `40-discriminator`: if you need them, get the
 | AcquisitionAndLuma 2 meter; FmDemod 3 noise meter; Joint 4 squelch | `00-input`, `30-bell`, `50-tracking` → measurement only (`metrics.carrier_level`, `noise_meter_R`, `local_q`) |
 | AcquisitionAndLuma 4 line-jitter registration, 5 continuous phase; Temporal 7 per-line alignment | `00-input` → `10-field-lines` |
 | FmDemod 2a porch padding; FmDemod 6, 7 (only if R ≈ 1) | `10-field-lines` → `30-bell` / `40-discriminator` |
-| FmDemod 2b half-sample, 2c clamp, 5 MAP de-emphasis; Joint 2 shelf, 3 Y/C delay | `40-discriminator` + `50-tracking` → `60-colour` |
-| FmDemod 4 repair before de-emphasis with veto; Temporal 2 space-time click repair; Learned 5 click mask | `40-discriminator` + `50-tracking` + `60-colour` → `70-repair` |
+| FmDemod 2b half-sample, 2c clamp, 5 MAP de-emphasis; Joint 2 shelf, 3 Y/C delay | `55-carrier` + `50-tracking` → `60-colour` |
+| FmDemod 4 repair before de-emphasis with veto; Temporal 2 space-time click repair; Learned 5 click mask | `55-carrier` + `60-colour` → `70-repair` |
 | FmDemod 1 vertical fusion; Joint 1 luma-guided, 6, 8; Temporal 1 recursive fusion, 6 MC fusion; Learned 1–3, 7 | `70-repair` (+ `20-luma`, `30-bell`, other frames) → `70-repair` (or new `75-*` stage) |
 | Temporal 4 temporal prior for tracking | `50-tracking` of frames t−1, t → `50-tracking` |
 | Joint 7 colour killer; Learned 6 missing component per line | `70-repair` + `20-luma` → `80-output` |
@@ -87,15 +87,18 @@ Nine recordings of the adapter (6 to 13 s each, presumably one deck), imported w
 
 - **This deck has the bell**: no halos (overshoot of 1 % over all edges, against 67 to 91 % for `deck-halos`) but slow edges. `halos` only
   smears: 10-90 % rise from 24 / 33 to 43 / 40 samples (Db / Dr), and small red letters fade.
-- The noise power is 17 to 33 codes², 5 times that of `deck`, and comes after the limiter of the deck (R of 0.86 to 0.94).
-- `app` colour: M1 of 0.27, moving 0.14 (worst tape 0.29), faint 8x8 spot kept at 83 %. No trail seen behind moving people.
+- The noise power is 12 to 20 codes², 4 times that of `deck`, and comes after the limiter of the deck (R of 0.86 to 0.94).
+- `app` colour: M1 of 0.25, moving 0.20 (worst tape 0.33), faint 8x8 spot kept at 84 %. No trail seen behind moving people.
 - `app` luma: M1 of 0.90, and 0.77 with the next lines.
-- `sharp-colour` after `colour-noise`: rise from 17 / 18 to 15 / 14 samples, overshoot of 3 % at most, noise power up by half but still about
-  half that of the decoder.
+- `sharp-colour` after `colour-noise`: rise from 17 / 18 to 15 / 14 samples, overshoot of 3 % at most, noise power up by half but still
+  under half that of the decoder.
 
-Left to solve:
-- The tracker misses some slips of the V switch near the top: 3 frames of 1960, all on 17h47 (33, 154, 190), have a band of wrong colour
-  over up to 7/36 of the height. The sign at the end of the previous frame is not used (Temporal 4).
-- Colour is off at the start of each line, by about +12 Cb and +7 Cr codes, fading over 25 chroma samples. The synthetic card and the RF
-  chunks show it too, so it comes from the decoder.
-- Streaks of one line, blue, red or pink, survive `ClickRepair` and `colour-noise`, mostly in dark scenes.
+They showed three defects of the decoder, now corrected (`Stages.swift`):
+- **Bands of wrong colour**, 3 frames of 1960, below or above a missed slip of the V switch. In saturated blue the frequency is as plausible
+  with either sign, but the carrier then has not the same size on Db and Dr lines: `LineTracker` compares them. The size of the line of the slip
+  is odd, so the frequency alone tells where it is. Wrong lines on the RF chunks: 4 of 180,000, instead of 6.
+- **Purple left edge**, +14 Cb and +8 Cr codes, fading over 25 chroma samples: the bell filter started each line from nothing. `Carrier` puts the
+  carrier at rest before it (FmDemod 2a). Going on with the frequency of the first samples instead gives up to twice the noise there.
+- **Streaks of one line**: dropouts, where the carrier falls to 13 % of its size (median), often on two lines of the same component, which defeats
+  a median of three. `ClickRepair` takes the neighbours whose carrier is good. In still areas, samples off by more than 20 codes went from
+  0.209 % to 0.015 %, and the squared error from 30.6 to 21.1.

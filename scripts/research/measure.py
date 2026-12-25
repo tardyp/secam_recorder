@@ -17,7 +17,7 @@ from secamlib.chip import FRAME_BYTES, HALF, ROWS, TOP, field_line
 from secamlib.common import CHUNKS, DATA, read_json
 
 BASELINE = DATA / "research" / "baseline"
-STAGES = ["field-lines", "luma", "bell", "tracking", "colour", "repair", "output"]
+STAGES = ["field-lines", "luma", "bell", "tracking", "carrier", "colour", "repair", "output"]
 STILL = 16                  # frames without motion for a pixel to count as static
 
 

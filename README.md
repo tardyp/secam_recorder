@@ -98,7 +98,7 @@ flowchart TD
 
 **1. Retrouver les vraies lignes.** L'adaptateur n'envoie qu'une trame sur deux, soit environ 275 lignes utiles, étirées à 576 par interpolation linéaire. Chaque ligne reçue est donc un mélange de deux lignes voisines, l'une Db et l'autre Dr. Comme il y a deux fois plus d'équations que d'inconnues, on inverse ce mélange par moindres carrés (matrice tridiagonale). Le pas est de 0,47675 ligne. Le décalage dépend de la trame envoyée, et l'adaptateur en change parfois en cours de route : il est donc vérifié à chaque image.
 
-**2. Égaliser et filtrer.** La puce n'applique pas le même gain à U et à V (rapport mesuré : 1,4456). On le corrige, puis on applique le filtre « en cloche » de tout récepteur SECAM, centré sur 4,286 MHz.
+**2. Égaliser et filtrer.** La puce n'applique pas le même gain à U et à V (rapport mesuré : 1,4456). On le corrige, puis on applique le filtre « en cloche » de tout récepteur SECAM, centré sur 4,286 MHz. Le filtre a besoin de ce qui précède : à gauche de l'image, on prolonge la sous-porteuse au repos, comme avant chaque ligne. Sans cela, le bord gauche serait teinté de violet.
 
 **3. Démoduler.** La fréquence est la vitesse de rotation de `z = U + jV` d'un échantillon au suivant, à 6,75 MHz :
 
@@ -106,9 +106,9 @@ $$f[n] = \frac{6{,}75}{2\pi}\,\arg\left(z[n]\,\overline{z[n-1]}\right) \text{ MH
 
 On en déduit $D_b = (f - 4{,}250)/0{,}230$ et $D_r = (f - 4{,}40625)/0{,}280$, avec $f$ ramenée à sa valeur absolue.
 
-**4. Identifier les lignes.** En PAL, V est inversé une ligne sur deux. La puce applique cette inversion à l'aveugle et en perd parfois le rythme au milieu d'une image, ce qui rendrait le bas de l'image tout bleu. Pour chaque ligne, on calcule la vraisemblance de chaque cas (Db ou Dr, V inversé ou non), puis un algorithme de **Viterbi** choisit la suite la plus cohérente sur toute l'image.
+**4. Identifier les lignes.** En PAL, V est inversé une ligne sur deux. La puce applique cette inversion à l'aveugle et en perd parfois le rythme au milieu d'une image, ce qui rendrait le bas de l'image tout bleu. Pour chaque ligne, on calcule la vraisemblance de chaque cas (Db ou Dr, V inversé ou non), puis un algorithme de **Viterbi** choisit la suite la plus cohérente sur toute l'image. Dans un ciel bien bleu, la fréquence ne suffit pas : on vérifie aussi que l'amplitude, une fois filtrée, reste la même d'une ligne à l'autre.
 
-**5. Nettoyer.** On applique la désaccentuation du standard SECAM (85 kHz / 255 kHz). Les parasites typiques de la FM sont remplacés par la médiane des lignes voisines de même composante.
+**5. Nettoyer.** On applique la désaccentuation du standard SECAM (85 kHz / 255 kHz). Les parasites typiques de la FM sont remplacés par la médiane des lignes voisines de même composante. Là où la bande a perdu le signal, l'amplitude de la sous-porteuse s'effondre : la couleur est alors reprise des lignes voisines où elle est restée bonne.
 
 Avant cela, le réglage **Anti-halos** corrige un défaut de lecture. Un magnétoscope SECAM divise par 4 la fréquence de la sous-porteuse avant de l'enregistrer, et renforce ses bandes latérales. À la lecture, il doit défaire ce renforcement avec un filtre en cloche à 1,07 MHz, puis multiplier par 4. Sans ce filtre, chaque contour de couleur est suivi d'un halo. L'application reconstitue la porteuse divisée par 4 à partir de la phase, sachant que son amplitude était constante, lui applique le filtre, puis reprend la fréquence. Sur les cassettes d'essai lues sans ce filtre, le halo passe de 70 à 90 % du contour à environ 1 %. Les contours restent plus doux qu'avec un bon magnétoscope, surtout dans les rouges, car l'amplitude perdue ne se retrouve pas entièrement.
 
@@ -120,7 +120,7 @@ Avant cela, le réglage **Anti-halos** corrige un défaut de lecture. Un magnét
 
 **7. Recomposer.** Comme dans un téléviseur SECAM, chaque ligne reprend la composante manquante de ses voisines. La luminance est filtrée au-dessus de 3,4 MHz pour retirer le reste de sous-porteuse.
 
-Sur un MacBook Pro à Core i5-4278U, le décodage prend environ 9 ms par image, pour 40 ms disponibles. Avec tous les réglages de l'image, il faut 2 à 3 fois plus de temps (6 ms au lieu de 2,2 sur un Mac M1).
+Sur un Mac Apple Silicon, le décodage prend environ 3 ms par image, pour 40 ms disponibles, et 6 à 7 ms avec tous les réglages de l'image. Un MacBook Pro à Core i5-4278U est environ 4 fois plus lent.
 
 ### Le son
 
