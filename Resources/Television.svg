@@ -1,0 +1,173 @@
+<!-- The recorder's window. After a change, run scripts/render_television.swift; Television.swift knows the positions.
+     The class of the root chooses the state: "dark", with "unplugged" or "stopped", lights the screen; "on" presses the keys and lights the lamps; "disabled" is for the record key. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 22 1212 732" class="dark stopped">
+  <style>
+    .down, .lit, .grey, .glass, .plug, .tape { display: none }
+    .on .up, .disabled .up { display: none }
+    .on .down, .on .lit, .disabled .grey, .dark .glass, .unplugged .plug, .stopped .tape { display: inline }
+    .mark { opacity: .42 } .on .mark { opacity: 1 }
+    .line { fill: none; stroke: #eef0e6; stroke-width: 7; stroke-linejoin: round; stroke-linecap: round }
+    .ink { fill: #e6dcc0 }
+    .amber { fill: #ffa02a; filter: drop-shadow(0 0 4px #ff8a00) }
+    .red { fill: #ff4630; filter: drop-shadow(0 0 4px #ff2a10) }
+  </style>
+  <defs>
+    <!-- Walnut: stretched noise mapped to browns; the second layer draws the pores. -->
+    <filter id="walnut" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".045 .0016" numOctaves="4" seed="11" result="bands"/>
+      <feColorMatrix in="bands" values="1.9 0 0 0 -.45  1.9 0 0 0 -.45  1.9 0 0 0 -.45  0 0 0 0 1"/>
+      <feComponentTransfer result="wood">
+        <feFuncR type="table" tableValues=".20 .33 .47 .55 .63"/>
+        <feFuncG type="table" tableValues=".10 .18 .27 .33 .40"/>
+        <feFuncB type="table" tableValues=".05 .09 .13 .16 .21"/>
+      </feComponentTransfer>
+      <feTurbulence type="fractalNoise" baseFrequency=".42 .006" numOctaves="2" seed="4"/>
+      <feColorMatrix values="0 0 0 0 .07  0 0 0 0 .03  0 0 0 0 .01  2.6 0 0 0 -1.12" result="pores"/>
+      <feMerge><feMergeNode in="wood"/><feMergeNode in="pores"/></feMerge>
+    </filter>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="22"/></filter>
+    <linearGradient id="roomLight" x2="0" y2="1"><stop stop-color="#ffe2b0" stop-opacity=".16"/><stop offset=".3" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".42"/></linearGradient>
+    <linearGradient id="hood" x2="0" y2="1"><stop stop-color="#4b3a2e"/><stop offset=".12" stop-color="#31251d"/><stop offset=".85" stop-color="#1f1712"/><stop offset="1" stop-color="#0c0806"/></linearGradient>
+    <linearGradient id="plinth" x2="0" y2="1"><stop stop-color="#050403"/><stop offset=".3" stop-color="#1d1714"/><stop offset="1" stop-color="#0d0a08"/></linearGradient>
+    <linearGradient id="mould" x2="0" y2="1"><stop stop-color="#1a120d"/><stop offset=".5" stop-color="#33261d"/><stop offset="1" stop-color="#4a392c"/></linearGradient>
+    <linearGradient id="gloss" x2="1" y2="1"><stop stop-color="#34332f"/><stop offset=".18" stop-color="#121211"/><stop offset=".75" stop-color="#090909"/><stop offset="1" stop-color="#262522"/></linearGradient>
+    <radialGradient id="glass" cx=".45" cy=".4" r=".75"><stop stop-color="#59625b"/><stop offset=".6" stop-color="#363d38"/><stop offset="1" stop-color="#1a1e1b"/></radialGradient>
+    <linearGradient id="fascia" x2="0" y2="1"><stop stop-color="#262320"/><stop offset="1" stop-color="#171513"/></linearGradient>
+    <linearGradient id="trim" x2="0" y2="1"><stop stop-color="#d8d2c4"/><stop offset=".5" stop-color="#6f6a60"/><stop offset="1" stop-color="#aaa496"/></linearGradient>
+    <linearGradient id="chrome" x2="0" y2="1"><stop stop-color="#fffdf6"/><stop offset="1" stop-color="#bdb7a8"/></linearGradient>
+    <linearGradient id="turned" x2="1" y2="1"><stop stop-color="#f6f2e8"/><stop offset=".35" stop-color="#a49e91"/><stop offset=".55" stop-color="#dcd7ca"/><stop offset="1" stop-color="#807a6d"/></linearGradient>
+    <linearGradient id="ivory" x2="0" y2="1"><stop stop-color="#b9a87c"/><stop offset=".1" stop-color="#e6d8b0"/><stop offset=".32" stop-color="#f3e9ca"/><stop offset=".7" stop-color="#d6c698"/><stop offset="1" stop-color="#c0ae7e"/></linearGradient>
+    <linearGradient id="oxide" x2="0" y2="1"><stop stop-color="#6d1d13"/><stop offset=".1" stop-color="#a8382a"/><stop offset=".32" stop-color="#bf4c3b"/><stop offset=".7" stop-color="#94291d"/><stop offset="1" stop-color="#7a2016"/></linearGradient>
+    <linearGradient id="worn"><stop stop-color="#2a1a08" stop-opacity=".5"/><stop offset=".09" stop-color="#2a1a08" stop-opacity="0"/><stop offset=".88" stop-color="#2a1a08" stop-opacity="0"/><stop offset="1" stop-color="#2a1a08" stop-opacity=".6"/></linearGradient>
+    <pattern id="slats" width="98" height="9" patternUnits="userSpaceOnUse" x="889" y="104">
+      <rect x="4" y="3" width="90" height="3" rx="1.5" fill="#080402" opacity=".85"/>
+      <rect x="5" y="6.2" width="88" height="1" fill="#ffd9a0" opacity=".34"/>
+    </pattern>
+    <!-- The sides bulge past the 768 × 576 picture at 60,90, so that the tube hides only its corners. -->
+    <path id="tube" d="M106 88Q444 74 782 88Q828 90 830 136Q842 378 830 620Q828 666 782 668Q444 682 106 668Q60 666 58 620Q46 378 58 136Q60 90 106 88Z"/>
+    <clipPath id="opening"><use href="#tube"/></clipPath>
+
+    <!-- Keys, 84 high. Pressed, a key sinks into its slot and its front hides. -->
+    <g id="key">
+      <rect y="68" width="48" height="16" fill="#85754f"/><rect width="48" height="69" fill="url(#ivory)"/><rect width="48" height="69" fill="url(#worn)"/>
+      <path d="M7 44H41M7 49H41M7 54H41M7 59H41" stroke="#000" stroke-opacity=".32" stroke-width="1.8"/>
+      <path d="M7 45.6H41M7 50.6H41M7 55.6H41M7 60.6H41" stroke="#fff" stroke-opacity=".4"/>
+      <path d="M0 68.5H48" stroke="#fff" stroke-opacity=".45"/>
+    </g>
+    <g id="recordKey">
+      <rect y="68" width="80" height="16" fill="#4d130c"/><rect width="80" height="69" fill="url(#oxide)"/><rect width="80" height="69" fill="url(#worn)"/>
+      <path d="M7 44H73M7 49H73M7 54H73M7 59H73" stroke="#000" stroke-opacity=".32" stroke-width="1.8"/>
+      <path d="M7 45.6H73M7 50.6H73M7 55.6H73M7 60.6H73" stroke="#fff" stroke-opacity=".4"/>
+      <path d="M0 68.5H80" stroke="#fff" stroke-opacity=".45"/>
+    </g>
+    <clipPath id="slot"><rect width="48" height="84"/></clipPath>
+    <clipPath id="recordSlot"><rect width="80" height="84"/></clipPath>
+    <g id="pressed" clip-path="url(#slot)"><g transform="translate(0 12)"><use href="#key"/><rect width="48" height="84" opacity=".25"/></g></g>
+    <g id="recordPressed" clip-path="url(#recordSlot)"><g transform="translate(0 12)"><use href="#recordKey"/><rect width="80" height="84" opacity=".25"/></g></g>
+    <circle id="ring" r="6" fill="url(#turned)"/>
+    <g id="strike"><path d="M-14 14L14 -14" stroke="#1c1917" stroke-width="7"/><path d="M-14 14L14 -14" stroke="#e6dcc0" stroke-width="2.6"/></g>
+  </defs>
+
+  <!-- Cabinet -->
+  <rect y="30" width="1212" height="700" filter="url(#walnut)"/>
+  <rect y="30" width="1212" height="700" fill="url(#roomLight)"/>
+  <rect y="22" width="1212" height="12" fill="url(#hood)"/>
+  <rect y="34" width="1212" height="5" opacity=".4"/>
+  <rect y="722" width="1212" height="32" fill="url(#plinth)"/>
+
+  <!-- Tube -->
+  <rect x="24" y="50" width="840" height="656" rx="24" fill="url(#mould)" stroke="#0a0604" stroke-width="2"/>
+  <rect x="26.5" y="52.5" width="835" height="651" rx="22" fill="none" stroke="#b98d5a" stroke-opacity=".3"/>
+  <rect x="37" y="63" width="814" height="630" rx="62" fill="#050504"/>
+  <rect x="39" y="65" width="810" height="626" rx="60" fill="url(#gloss)"/>
+  <use href="#tube" stroke="#000" stroke-width="7"/>
+  <g class="glass" clip-path="url(#opening)">
+    <rect x="40" y="70" width="808" height="614" fill="url(#glass)"/>
+    <path d="M110 120Q300 100 520 108Q330 230 250 520Q130 420 110 120Z" fill="#e9f2ea" opacity=".13" filter="url(#soft)"/>
+    <g class="plug" transform="translate(444 378)"><g class="line">
+      <path d="M-250 0H-150M-150 -44H-62V44H-150ZM-62 -28H-14V28H-62M-46 -11H-32M-46 11H-32M250 0H160M160 -52H66V52H160ZM66 -28H90V28H66"/>
+      <path d="M14 0H42M31 -11L42 0L31 11" stroke="#ffb23e"/>
+    </g></g>
+    <g class="tape" transform="translate(444 378)"><g class="line">
+      <path d="M-150 -86H150V86H-150ZM-112 -44H112V36H-112ZM-34 62H34"/><circle cx="-62" cy="-4" r="23"/><circle cx="62" cy="-4" r="23"/>
+      <path d="M-20 -24L20 -4L-20 16Z" style="fill: #ffb23e; stroke: #ffb23e"/>
+    </g></g>
+  </g>
+
+  <!-- Name plate and loudspeaker -->
+  <rect x="886" y="50" width="302" height="40" rx="3" fill="#15100c" stroke="#000"/>
+  <path d="M888 90.5H1186" stroke="#d9a869" stroke-opacity=".35"/>
+  <text x="1016" y="77" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" textLength="124" lengthAdjust="spacingAndGlyphs" fill="url(#chrome)">PHILSON</text>
+  <circle cx="1162" cy="70" r="10.5" fill="url(#chrome)"/>
+  <path d="M1159 78V64.5H1162.5A3.7 3.7 0 0 1 1162.5 72H1159" stroke="#15100c" stroke-width="3" fill="none"/>
+  <rect x="886" y="98" width="302" height="170" rx="3" opacity=".1"/>
+  <rect x="889" y="104" width="294" height="160" fill="url(#slats)"/>
+
+  <!-- Controls -->
+  <rect x="886" y="278" width="302" height="428" rx="3" fill="url(#fascia)" stroke="#000" stroke-width="2"/>
+  <rect x="888.5" y="280.5" width="297" height="423" rx="2" fill="none" stroke="url(#trim)" stroke-width="1.5"/>
+  <rect x="898" y="290" width="278" height="58" rx="2" fill="#170504" stroke="url(#trim)" stroke-width="2"/>
+  <path d="M900 523.5H1174" stroke="#000"/><path d="M900 524.5H1174" stroke="#fff" stroke-opacity=".11"/>
+  <g fill="#050403" stroke="url(#trim)" stroke-width="2">
+    <rect x="900" y="398" width="138" height="92"/><rect x="1066" y="398" width="106" height="92"/><rect x="900" y="572" width="156" height="92"/>
+  </g>
+
+  <!-- Record -->
+  <g transform="translate(904 402)">
+    <circle class="up" cx="40" cy="-23" r="10" fill="#e2412f"/><circle class="grey" cx="40" cy="-23" r="10" fill="#e2412f" opacity=".3"/><rect class="down ink" x="31" y="-32" width="18" height="18"/>
+    <use class="up" href="#recordKey"/><use class="down" href="#recordPressed"/><g class="grey"><use href="#recordKey"/><rect width="80" height="84" opacity=".5"/></g>
+    <g transform="translate(40 103)"><use href="#ring"/><circle r="4.2" fill="#450d08"/><circle class="lit red" r="4.2"/></g>
+  </g>
+  <!-- My videos -->
+  <g transform="translate(986 402)">
+    <g transform="translate(24 -23)"><path class="ink" d="M-16 -12H16V12H-16Z"/><path d="M-10 -7.5H10V7.5H-10Z" fill="#1c1917"/><path d="M-13 -9.5V10M13 -9.5V10" stroke="#1c1917" stroke-width="3" stroke-dasharray="3 3"/><path class="ink" d="M-3.5 -5L5 0L-3.5 5Z"/></g>
+    <use class="up" href="#key"/><use class="down" href="#pressed"/>
+  </g>
+  <!-- Listen -->
+  <g transform="translate(1070 402)">
+    <g transform="translate(24 -23)"><path class="ink" d="M-14 -5H-8L0 -12V12L-8 5H-14Z"/><path d="M4.5 -5Q8 0 4.5 5M9 -9Q15 0 9 9" fill="none" stroke="#e6dcc0" stroke-width="2.6"/></g>
+    <use class="up" href="#key"/><use class="down" href="#pressed"/>
+    <g transform="translate(24 103)"><use href="#ring"/><circle r="4.2" fill="#4a2508"/><circle class="lit amber" r="4.2"/></g>
+  </g>
+  <!-- Louder -->
+  <g transform="translate(1120 402)">
+    <path class="ink" transform="translate(24 -23)" d="M-17 11L17 -12V11Z"/>
+    <use class="up" href="#key"/><use class="down" href="#pressed"/>
+    <g transform="translate(24 103)"><use href="#ring"/><circle r="4.2" fill="#4a2508"/><circle class="lit amber" r="4.2"/></g>
+  </g>
+  <!-- Colour noise -->
+  <g transform="translate(904 576)">
+    <g transform="translate(24 -23)">
+      <g fill="#ef5a43"><circle cx="-10" cy="-9" r="2.7"/><circle cx="-4" cy="-3" r="2.7"/><circle cx="12" cy="-2" r="2.7"/><circle cx="3" cy="12" r="2.7"/></g>
+      <g fill="#58c063"><circle cx="-2" cy="-11" r="2.7"/><circle cx="4" cy="-3" r="2.7"/><circle cx="-9" cy="7" r="2.7"/><circle cx="8" cy="6" r="2.7"/></g>
+      <g fill="#5b93f2"><circle cx="7" cy="-10" r="2.7"/><circle cx="-12" cy="-1" r="2.7"/><circle cy="5" r="2.7"/><circle cx="-4" cy="12" r="2.7"/><circle cx="12" cy="11" r="2.7"/></g>
+      <use href="#strike"/>
+    </g>
+    <use class="up" href="#key"/><use class="down" href="#pressed"/>
+    <g transform="translate(24 103)"><use href="#ring"/><circle r="4.2" fill="#4a2508"/><circle class="lit amber" r="4.2"/></g>
+  </g>
+  <!-- Halos -->
+  <g transform="translate(954 576)">
+    <g transform="translate(24 -23)"><circle cx="-4" r="10" fill="none" stroke="#ef5a43" stroke-width="3"/><circle cx="4" r="10" fill="none" stroke="#5b93f2" stroke-width="3"/><circle class="ink" r="8.5"/><use href="#strike"/></g>
+    <use class="up" href="#key"/><use class="down" href="#pressed"/>
+    <g transform="translate(24 103)"><use href="#ring"/><circle r="4.2" fill="#4a2508"/><circle class="lit amber" r="4.2"/></g>
+  </g>
+  <!-- Sharper colours -->
+  <g transform="translate(1004 576)">
+    <g transform="translate(24 -23)"><path d="M0 -13V12H-15Z" fill="#ef5a43"/><path d="M0 -13V12H15Z" fill="#5b93f2"/></g>
+    <use class="up" href="#key"/><use class="down" href="#pressed"/>
+    <g transform="translate(24 103)"><use href="#ring"/><circle r="4.2" fill="#4a2508"/><circle class="lit amber" r="4.2"/></g>
+  </g>
+
+  <!-- Grain: the marks at -50°, 0° and 50° show less and less of it -->
+  <g transform="translate(1118 612)">
+    <circle cy="5" r="43" opacity=".6"/>
+    <circle r="42" fill="#2b2825" stroke="#0a0908"/>
+    <circle r="39" fill="none" stroke="#4d4842" stroke-width="5" stroke-dasharray="2.2 2.255"/>
+    <circle r="30" fill="url(#turned)" stroke="#57524a"/>
+    <path d="M0 -28V-8" stroke="#1b1815" stroke-width="4.5" stroke-linecap="round"/>
+    <g class="mark" transform="translate(-47.5 -39.85)"><circle class="ink" r="9.5"/><path d="M-5.2 -5h2.4M-.2 -6h2.4M3.8 -3h2.4M-7.2 0h2.4M-3.2 -2h2.4M.8 -1h2.4M4.800 2h2.4M-5.2 4h2.4M-1.2 3h2.4M1.8 6h2.4M-2.2 7h2.4" stroke="#1c1917" stroke-width="2.4"/></g>
+    <g class="mark" transform="translate(0 -62)"><circle class="ink" r="9.5"/><path d="M-.2 -6h2.4M-3.2 -2h2.4M-5.2 4h2.4M-2.2 7h2.4M4.800 1h2.4" stroke="#1c1917" stroke-width="2.4"/></g>
+    <g class="mark" transform="translate(47.5 -39.85)"><circle class="ink" r="9.5"/></g>
+  </g>
+</svg>

@@ -10,29 +10,32 @@ Ces adaptateurs « EasyCAP » récents, à puce MacroSilicon MS2107 ou MS2106E, 
 
 1. Branchez le magnétoscope sur l'adaptateur (prise jaune pour l'image, rouge et blanche pour le son), et l'adaptateur sur le Mac.
 2. Ouvrez **Magnétoscope SECAM** et mettez la cassette en lecture : l'image apparaît en couleur.
-3. Cliquez sur **● Enregistrer**.
-4. À la fin, cliquez sur **■ Arrêter** et donnez un titre.
+3. Enfoncez la touche rouge pour enregistrer : le compteur démarre.
+4. À la fin, cliquez de nouveau sur la touche rouge et donnez un titre.
 
-La vidéo est rangée dans votre dossier **Vidéos** (`~/Movies`). Le bouton **Mes vidéos** l'ouvre.
+La vidéo est rangée dans votre dossier **Vidéos** (`~/Movies`). La touche à côté de la rouge, marquée d'une pellicule, l'ouvre.
 
-- **Pour ne rien manquer du début**, cliquez sur Enregistrer *avant* de lancer la cassette : l'enregistrement démarre à la première image reçue. Si le magnétoscope affiche un menu ou de la neige, cela compte déjà comme une image.
+- **Pour ne rien manquer du début**, enfoncez la touche rouge *avant* de lancer la cassette : l'enregistrement démarre à la première image reçue. Si le magnétoscope affiche un menu ou de la neige, cela compte déjà comme une image.
 - Un titre déjà utilisé n'écrase rien : la nouvelle vidéo s'appelle « Noël 2 ».
 - Comptez environ **2,8 Go par heure**. Le Mac ne se met pas en veille pendant l'enregistrement.
 - Fermez QuickTime et les autres logiciels qui utilisent l'adaptateur.
 
 ### Réglages
 
-Le bouton **Réglages** ouvre un volet à droite de l'image. Au premier lancement, l'image et le son sont laissés tels quels : cochez ce qui vous plaît, l'effet est immédiat. Sauf **Écouter sur le Mac**, ces réglages s'appliquent aussi à la vidéo enregistrée ; on peut les changer pendant un enregistrement, et l'application les retient.
+<p align="center"><img src="Resources/Television.svg" width="760" alt="La fenêtre : un téléviseur des années 80, avec l'image à gauche, l'afficheur et les touches à droite"></p>
 
-| Réglage | Effet | À savoir |
-|---|---|---|
-| **Réduire le bruit des couleurs** | efface les traînées colorées | le plus utile ; peut atténuer de très petites taches de couleur pâle |
-| **Supprimer les halos** | efface les bords colorés autour des objets | à cocher seulement si vous en voyez : sinon, les couleurs bavent vers la droite |
-| **Couleurs plus nettes** | resserre les contours des couleurs | renforce un peu le bruit : à essayer avec **Réduire le bruit des couleurs** |
-| **Réduire le grain de l'image** | calme le fourmillement | agit surtout là où rien ne bouge |
-| **Plus fort** | complète le précédent, même en mouvement | efface aussi les détails les plus fins, comme les cheveux |
-| **Écouter sur le Mac** | coupe ou remet le haut-parleur du Mac | ne change pas le son enregistré |
-| **Son amplifié** | renforce le son, très faible à la sortie de l'adaptateur, et réduit le souffle de la bande | cochez-le si le son est trop faible |
+Les commandes n'ont pas de texte : passez la souris dessus, l'afficheur rouge dit à quoi elles servent. Une touche enfoncée, voyant allumé, est active. Au premier lancement, l'image et le son sont laissés tels quels : enfoncez ce qui vous plaît, l'effet est immédiat. Sauf **Écoute**, ces réglages s'appliquent aussi à la vidéo enregistrée ; on peut les changer pendant un enregistrement, et l'application les retient.
+
+| Commande | Dessin | Effet | À savoir |
+|---|---|---|---|
+| **Écoute** | haut-parleur | coupe ou remet le haut-parleur du Mac | ne change pas le son enregistré |
+| **Son amplifié** | triangle qui monte | renforce le son, très faible à la sortie de l'adaptateur, et réduit le souffle de la bande | à enfoncer si le son est trop faible |
+| **Anti-bruit couleurs** | points de couleur barrés | efface les traînées colorées | le plus utile ; peut atténuer de très petites taches de couleur pâle |
+| **Anti-halos** | disque bordé de couleurs, barré | efface les bords colorés autour des objets | à enfoncer seulement si vous en voyez : sinon, les couleurs bavent vers la droite |
+| **Couleurs nettes** | triangle rouge et bleu | resserre les contours des couleurs | renforce un peu le bruit : à essayer avec **Anti-bruit couleurs** |
+| **Anti-grain**, bouton rotatif | disques de moins en moins tachetés | 1 : calme le fourmillement, surtout là où rien ne bouge ; 2 : même en mouvement | sur 2, efface aussi les détails les plus fins, comme les cheveux |
+
+La fenêtre montre l'image à sa taille réelle, 768 × 576. Faites-la glisser par le bois du téléviseur, et changez sa taille par ses bords : elle garde ses proportions. Pour quitter, utilisez le menu ou ⌘Q.
 
 ## Installation
 
@@ -107,13 +110,13 @@ On en déduit $D_b = (f - 4{,}250)/0{,}230$ et $D_r = (f - 4{,}40625)/0{,}280$, 
 
 **5. Nettoyer.** On applique la désaccentuation du standard SECAM (85 kHz / 255 kHz). Les parasites typiques de la FM sont remplacés par la médiane des lignes voisines de même composante.
 
-Avant cela, le réglage **Supprimer les halos** corrige un défaut de lecture. Un magnétoscope SECAM divise par 4 la fréquence de la sous-porteuse avant de l'enregistrer, et renforce ses bandes latérales. À la lecture, il doit défaire ce renforcement avec un filtre en cloche à 1,07 MHz, puis multiplier par 4. Sans ce filtre, chaque contour de couleur est suivi d'un halo. L'application reconstitue la porteuse divisée par 4 à partir de la phase, sachant que son amplitude était constante, lui applique le filtre, puis reprend la fréquence. Sur les cassettes d'essai lues sans ce filtre, le halo passe de 70 à 90 % du contour à environ 1 %. Les contours restent plus doux qu'avec un bon magnétoscope, surtout dans les rouges, car l'amplitude perdue ne se retrouve pas entièrement.
+Avant cela, le réglage **Anti-halos** corrige un défaut de lecture. Un magnétoscope SECAM divise par 4 la fréquence de la sous-porteuse avant de l'enregistrer, et renforce ses bandes latérales. À la lecture, il doit défaire ce renforcement avec un filtre en cloche à 1,07 MHz, puis multiplier par 4. Sans ce filtre, chaque contour de couleur est suivi d'un halo. L'application reconstitue la porteuse divisée par 4 à partir de la phase, sachant que son amplitude était constante, lui applique le filtre, puis reprend la fréquence. Sur les cassettes d'essai lues sans ce filtre, le halo passe de 70 à 90 % du contour à environ 1 %. Les contours restent plus doux qu'avec un bon magnétoscope, surtout dans les rouges, car l'amplitude perdue ne se retrouve pas entièrement.
 
 **6. Réduire le bruit**, si les réglages le demandent. Le bruit change d'une ligne et d'une image à l'autre, alors que la scène change peu : une moyenne l'efface.
 
 - *Couleurs* : chaque point est moyenné avec ceux de même composante des lignes voisines et des deux images précédentes. Un point ne compte que si ses alentours se ressemblent, en couleur et en luminance, au bruit près. Le niveau du bruit est mesuré en continu. Ainsi, ce qui bouge ne laisse pas de traînée.
 - *Netteté* : les magnétoscopes étalent les contours des couleurs sur 2 à 4 µs. Un filtre renforce les fréquences au-dessus de 200 kHz, 2 fois au plus.
-- *Grain* : la même moyenne, sur la luminance, avec les deux images précédentes et, pour **Plus fort**, les lignes voisines.
+- *Grain* : la même moyenne, sur la luminance, avec les deux images précédentes et, sur la position 2, les lignes voisines.
 
 **7. Recomposer.** Comme dans un téléviseur SECAM, chaque ligne reprend la composante manquante de ses voisines. La luminance est filtrée au-dessus de 3,4 MHz pour retirer le reste de sous-porteuse.
 
@@ -123,7 +126,7 @@ Sur un MacBook Pro à Core i5-4278U, le décodage prend environ 9 ms par image, 
 
 La puce annonce au Mac un son **mono à 96 kHz**, alors qu'elle envoie du **stéréo à 48 kHz** : un échantillon à gauche, un à droite, et ainsi de suite. Laissé tel quel, macOS mélange les deux voies. Si une seule prise est alimentée, comme avec un magnétoscope mono, le son est mélangé à du silence et perd la moitié de son niveau.
 
-L'application lit donc les échantillons bruts et sépare les deux voies. Si l'une est silencieuse, l'autre est copiée des deux côtés. Si **Son amplifié** est coché, elle fait ensuite deux choses :
+L'application lit donc les échantillons bruts et sépare les deux voies. Si l'une est silencieuse, l'autre est copiée des deux côtés. Si **Son amplifié** est enfoncé, elle fait ensuite deux choses :
 
 - **Réduire le souffle.** Le son est découpé en 20 bandes de fréquence. La parole et la musique vont et viennent dans chaque bande, alors que le souffle ne s'arrête jamais : le niveau le plus bas des 4 dernières secondes donne donc celui du souffle. Les bandes qui en sont proches sont atténuées : de 8 dB au plus dans la zone des voix, et jusqu'à 20 dB au-dessus de 10 kHz, où une VHS ne contient presque que du souffle. Les bandes sont larges, comme celles de l'oreille : un découpage plus fin supprime plus de souffle, mais donne aux voix un son de « tunnel métallique ».
 - **Amplifier** de 16 dB, avec un limiteur contre la saturation.
@@ -135,7 +138,7 @@ L'application lit donc les échantillons bruts et sépare les deux voies. Si l'u
 | Vidéo | H.264 High, 6 Mbit/s | large pour cette définition : le bruit d'une VHS se compresse mal |
 | Image | 720×576, pixels 16:15, 25 i/s | affichée en 4:3 ; pas de désentrelacement à faire |
 | Couleur | BT.601, primaires EBU | celles de la télévision européenne |
-| Son | AAC stéréo, 192 kbit/s, 48 kHz, et, si **Son amplifié** est coché, 16 dB de plus et moins de souffle | l'adaptateur fournit un son très faible, sans réglage de volume ; un limiteur évite la saturation |
+| Son | AAC stéréo, 192 kbit/s, 48 kHz, et, si **Son amplifié** est enfoncé, 16 dB de plus et moins de souffle | l'adaptateur fournit un son très faible, sans réglage de volume ; un limiteur évite la saturation |
 | Fichier | `.mov` écrit par fragments de 10 s | reste lisible même après une coupure de courant |
 
 ### Données brutes
@@ -158,7 +161,7 @@ ffplay -f s16le -ar 48000 -ch_layout stereo audio.pcm
 ### Limites
 
 - L'adaptateur n'envoie que 25 trames par seconde sur 50 : la définition verticale est réduite de moitié et les mouvements sont un peu moins fluides qu'à la télévision.
-- Sans **Réduire le bruit des couleurs**, il reste du bruit de couleur, surtout visible dans les zones sombres.
+- Sans **Anti-bruit couleurs**, il reste du bruit de couleur, surtout visible dans les zones sombres.
 - L'application suppose que la cassette est en SECAM. Les couleurs d'une cassette PAL ou NTSC seraient fausses : pour celles-ci, QuickTime suffit.
 
 ## Compiler
@@ -180,8 +183,13 @@ L'application est créée dans `dist/`.
 | `RawRecording.swift` | écriture des données brutes |
 | `MonitorView.swift` | aperçu en direct |
 | `Library.swift` | noms des fichiers |
-| `AppController.swift` | fenêtre et boutons |
-| `SettingsPanel.swift` | volet des réglages |
+| `AppController.swift` | fenêtre et enregistrement |
+| `Television.swift` | téléviseur qui remplit la fenêtre |
+| `Controls.swift` | touches et bouton rotatif |
+| `LedDisplay.swift` | afficheur rouge |
+| `Settings.swift` | réglages de l'image et du son |
+
+Le téléviseur est dessiné dans `Resources/Television.svg`. Après une retouche, `swift scripts/render_television.swift` refait les images de `Resources/Television`.
 
 Le décodage SECAM est dans `Sources/SecamCore` : `Decoder.swift` enchaîne les étapes de `Stages.swift`, puis `Restoration.swift` réduit le bruit.
 

@@ -1,27 +1,22 @@
 import AppKit
 import AVFoundation
 
-final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
+/// The set alone, without a title bar: dragged by its cabinet, resized by its edges.
+private final class BareWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+}
+
+final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private enum Phase { case idle, starting, recording, saving }
 
-    private static let smallest = NSSize(width: 640, height: 544)
-
     private let capture = Capture()
-    private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 768, height: 640),
-                                  styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-    private let monitor = MonitorView(frame: .zero)
-    private let message = NSTextField(labelWithString: "")
-    private let status = NSTextField(labelWithString: "")
-    private let recordButton = NSButton(title: "", target: nil, action: nil)
-    private let settings = SettingsPanel()
-    private let settingsButton = NSButton(title: "Réglages", target: nil, action: nil)
-    private var settingsWidth: NSLayoutConstraint!
-    private var widening: CGFloat = 0           // of the window, when the settings were opened
-    private let folderButton = NSButton(title: "Mes vidéos", target: nil, action: nil)
+    private let window = BareWindow(contentRect: NSRect(origin: .zero, size: Drawing.size), styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
+    private let television = TelevisionView()
 
     private var state = Capture.State.noAdapter
     private var phase = Phase.idle { didSet { refresh() } }
-    private var lastSaved: String?
+    private var hasPlayed = false
     private var quitWhenSaved = false
     private var timer: Timer?
     private var activity: NSObjectProtocol?
@@ -29,14 +24,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
         buildWindow()
-        settings.onChange = { [capture] in
+        television.settings.onChange = { [capture, television] in
             capture.filters = $0.filters
             capture.isSoundOn = $0.isSoundOn
             capture.isBoostOn = $0.isBoostOn
+            television.explain()
         }
-        settings.restore()
-        capture.onFrame = { [monitor] in monitor.show($0, at: $1) }
-        capture.onState = { [weak self] in self?.state = $0; self?.refresh() }
+        television.settings.restore()
+        capture.onFrame = { [monitor = television.monitor] in monitor.show($0, at: $1) }
+        capture.onState = { [weak self] in self?.changed($0) }
         capture.onRecordingFailed = { [weak self] in self?.saved($0, $1, interrupted: true) }
         requestAccess(.video) { self.requestAccess(.audio) { self.capture.start() } }
         refresh()
@@ -45,6 +41,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     // MARK: Recording
 
     @objc private func toggleRecording() {
+        television.display.hint = nil           // the counter matters more than the key under the pointer
         switch phase {
         case .idle: startRecording()
         case .recording: stopRecording()
@@ -55,7 +52,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     private func startRecording() {
         guard state == .live || state == .noPicture else { return }
         phase = .starting
-        lastSaved = nil
+        television.display.notice = capture.isRawOn ? "Avec les données brutes" : nil
         capture.startRecording(to: Library.temporaryURL()) { result in
             switch result {
             case .success:
@@ -106,13 +103,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         box.addButton(withTitle: "OK")
         box.window.initialFirstResponder = field
         NSApp.activate(ignoringOtherApps: true)
-        window.deminiaturize(nil)
         box.beginSheetModal(for: window) { _ in
             box.window.orderOut(nil)
-            do { self.lastSaved = try Library.rename(url, to: field.stringValue).lastPathComponent } catch {
-                self.lastSaved = url.lastPathComponent
+            var kept = url
+            do { kept = try Library.rename(url, to: field.stringValue) } catch {
                 self.alert("La vidéo n'a pas pu être renommée", "Elle est enregistrée sous le nom « \(url.lastPathComponent) ».")
             }
+            self.television.display.notice = "Enregistré : \(kept.deletingPathExtension().lastPathComponent)"
             self.finished()
         }
     }
@@ -126,98 +123,61 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         return .terminateCancel
     }
 
-    func windowShouldClose(_ sender: NSWindow) -> Bool { NSApp.terminate(nil); return false }
-
     // MARK: Interface
 
-    private func refresh() {
-        switch state {
-        case .noAdapter: message.stringValue = "Branchez l'adaptateur vidéo USB"
-        case .noPicture: message.stringValue = "Mettez la cassette en lecture"
-        case .failed(let reason): message.stringValue = reason
-        case .live: message.stringValue = ""
+    private func changed(_ new: Capture.State) {
+        state = new
+        if state == .live, !hasPlayed {
+            hasPlayed = true
+            if phase == .idle { television.display.notice = "Les réglages s'appliquent aussi à la vidéo enregistrée" }
         }
-        message.isHidden = state == .live
+        refresh()
+    }
 
-        let ready = state == .live || state == .noPicture
-        recordButton.isEnabled = phase == .recording || (phase == .idle && ready)
-        let title = NSMutableAttributedString(string: phase == .recording ? "■  Arrêter" : "●  Enregistrer", attributes: [
-            .font: recordButton.font!, .foregroundColor: recordButton.isEnabled ? NSColor.labelColor : .disabledControlTextColor])
-        if recordButton.isEnabled { title.addAttribute(.foregroundColor, value: NSColor.systemRed, range: NSRange(location: 0, length: 1)) }
-        recordButton.attributedTitle = title
-        switch phase {
-        case .recording:
-            if let seconds = capture.recordedSeconds().map({ Int($0) }) {
-                status.stringValue = String(format: "Enregistrement  %d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
-                    + (capture.isRawOn ? "  + données brutes" : "")
-            } else {
-                status.stringValue = "L'enregistrement démarrera dès la première image"
-            }
-        case .saving: status.stringValue = "Sauvegarde…"
-        case .starting: status.stringValue = ""
-        case .idle: status.stringValue = lastSaved.map { "Enregistré : \($0)" } ?? ""
+    private func refresh() {
+        let advice: String
+        switch state {
+        case .noAdapter: television.cover(.unplugged); advice = "Branchez l'adaptateur vidéo USB"
+        case .noPicture: television.cover(.stopped); advice = "Mettez la cassette en lecture"
+        case .failed(let reason): television.cover(.dark); advice = reason
+        case .live: television.cover(nil); advice = ""
         }
+
+        let ready = state == .live || state == .noPicture, key = television.recordKey, display = television.display
+        key.isEnabled = phase == .recording || (phase == .idle && ready)
+        key.isHeld = phase == .starting || phase == .recording
+        key.rename(phase == .recording ? "Arrêter" : "Enregistrer")
+        display.isBrief = phase == .recording
+        switch phase {
+        case .recording: display.message = capture.recordedSeconds().map { "REC" + counter(Int($0)) } ?? "L'enregistrement démarrera dès la première image"
+        case .saving: display.message = "Sauvegarde"
+        case .starting, .idle: display.message = state == .live ? "   " + counter(0) : advice
+        }
+    }
+
+    /// On the right of the display, after three characters.
+    private func counter(_ seconds: Int) -> String {
+        let time = String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+        return String(repeating: " ", count: max(0, LedDisplay.length - 3 - time.count)) + time
     }
 
     private func buildWindow() {
         window.title = "Magnétoscope SECAM"
         window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.contentMinSize = Self.smallest
+        window.isMovableByWindowBackground = true
+        television.recordKey.target = self
+        television.recordKey.action = #selector(toggleRecording)
+        television.videosKey.target = self
+        television.videosKey.action = #selector(openFolder)
+        window.contentView = television
+        window.initialFirstResponder = television
 
-        message.font = .systemFont(ofSize: 24, weight: .medium)
-        message.textColor = .white
-        message.alignment = .center
-        message.maximumNumberOfLines = 0
-        status.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular)
-        status.lineBreakMode = .byTruncatingMiddle
-        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        recordButton.bezelStyle = .rounded
-        if #available(macOS 11, *) { recordButton.controlSize = .large }
-        recordButton.font = .systemFont(ofSize: 16, weight: .semibold)
-        recordButton.target = self
-        recordButton.action = #selector(toggleRecording)
-        folderButton.bezelStyle = .rounded
-        folderButton.target = self
-        folderButton.action = #selector(openFolder)
-        settingsButton.setButtonType(.pushOnPushOff)
-        settingsButton.bezelStyle = .rounded
-        settingsButton.toolTip = "Réglages de l'image et du son"
-        settingsButton.target = self
-        settingsButton.action = #selector(toggleSettings)
-
-        let content = window.contentView!, spacer = NSView()
-        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let bar = NSStackView(views: [recordButton, status, spacer, folderButton, settingsButton])
-        bar.spacing = 14
-        let line = NSBox()
-        line.boxType = .separator
-        settings.wantsLayer = true
-        settings.layer?.masksToBounds = true
-        settings.isHidden = true                // so that the keyboard does not reach it either
-        settingsWidth = settings.widthAnchor.constraint(equalToConstant: 0)
-        for view in [monitor, message, bar, settings, line] { view.translatesAutoresizingMaskIntoConstraints = false; content.addSubview(view) }
-        NSLayoutConstraint.activate([
-            monitor.topAnchor.constraint(equalTo: content.topAnchor),
-            monitor.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            monitor.trailingAnchor.constraint(equalTo: settings.leadingAnchor),
-            settings.topAnchor.constraint(equalTo: content.topAnchor),
-            settings.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            settings.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            settingsWidth,
-            line.topAnchor.constraint(equalTo: content.topAnchor),
-            line.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            line.leadingAnchor.constraint(equalTo: settings.leadingAnchor),
-            line.widthAnchor.constraint(equalToConstant: 1),
-            monitor.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -64),
-            message.centerXAnchor.constraint(equalTo: monitor.centerXAnchor),
-            message.centerYAnchor.constraint(equalTo: monitor.centerYAnchor),
-            message.widthAnchor.constraint(lessThanOrEqualTo: monitor.widthAnchor, constant: -40),
-            bar.centerYAnchor.constraint(equalTo: content.bottomAnchor, constant: -32),
-            bar.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
-            bar.trailingAnchor.constraint(equalTo: settings.leadingAnchor, constant: -20),
-            recordButton.widthAnchor.constraint(equalToConstant: 160)
-        ])
+        // The picture at its real size, or the largest set that fits a small screen.
+        let screen = NSScreen.main?.visibleFrame.size ?? Drawing.size
+        let scale = min(1, screen.width / Drawing.size.width, screen.height / Drawing.size.height)
+        window.setContentSize(NSSize(width: Drawing.size.width * scale, height: Drawing.size.height * scale))
+        window.contentAspectRatio = Drawing.size
+        window.contentMinSize = NSSize(width: Drawing.size.width * 0.8, height: Drawing.size.height * 0.8)
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -238,21 +198,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         NSApp.mainMenu = bar
     }
 
-    /// Widens the window rather than shrinking the picture, as far as the screen allows.
-    @objc private func toggleSettings() {
-        let isOpen = settingsButton.state == .on, width = isOpen ? SettingsPanel.width : 0
-        var frame = window.frame
-        if !isOpen { frame.size.width -= widening; widening = 0 } else if !window.styleMask.contains(.fullScreen), let screen = window.screen?.visibleFrame {
-            widening = max(0, min(width, screen.width - frame.width))
-            frame.size.width += widening
-            frame.origin.x = max(screen.minX, min(frame.minX, screen.maxX - frame.width))
-        }
-        window.contentMinSize = NSSize(width: Self.smallest.width + width, height: Self.smallest.height)
-        frame.size.width = max(frame.width, window.contentMinSize.width)
-        settingsWidth.constant = width
-        settings.isHidden = !isOpen
-        if !window.styleMask.contains(.fullScreen) { window.setFrame(frame, display: true) }
-    }
     @objc private func toggleRaw() { capture.isRawOn.toggle() }
     @objc private func openFolder() { NSWorkspace.shared.open(Library.folder) }
 
@@ -267,8 +212,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             DispatchQueue.main.async {
                 if granted { return next() }
                 let name = type == .video ? "Appareil photo" : "Microphone"
-                self.state = .failed("Autorisez l'accès « \(name) » dans\nPréférences Système › Sécurité et confidentialité,\npuis relancez l'application.")
-                self.refresh()
+                let title = "Autorisez l'accès « \(name) »", place = "Préférences Système › Sécurité et confidentialité"
+                self.changed(.failed("\(title) dans \(place)"))
+                self.alert(title, "Il se règle dans \(place).\nRelancez ensuite l'application.")
             }
         }
     }
