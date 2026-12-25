@@ -120,7 +120,7 @@ Avant cela, le réglage **Anti-halos** corrige un défaut de lecture. Un magnét
 
 **7. Recomposer.** Comme dans un téléviseur SECAM, chaque ligne reprend la composante manquante de ses voisines. La luminance est filtrée au-dessus de 3,4 MHz pour retirer le reste de sous-porteuse.
 
-Sur un Mac Apple Silicon, le décodage prend environ 3 ms par image, pour 40 ms disponibles, et 6 à 7 ms avec tous les réglages de l'image. Un MacBook Pro à Core i5-4278U est environ 4 fois plus lent.
+Sur un Mac Apple Silicon, le décodage prend environ 3 ms par image, pour 40 ms disponibles, et 6 à 8 ms avec tous les réglages de l'image. Un MacBook Pro à Core i5-4278U est environ 4 fois plus lent.
 
 ### Le son
 
