@@ -203,8 +203,8 @@ public enum DeckBell {
                 guard row == LineTracker.row(row % n, of: n, dbParity: dbParity, sign: sign) else { return }
                 let f = freq + row * h
                 func step(_ x: Int) -> Float { (max(lowest, min(highest, f[x])) - rest) * turn }
-                // The line is supposed to have been even before its start.
-                let w = (8..<40).map(step).sorted()[16], c = cosf(w), s = sinf(w)
+                // Before the line, during blanking, the carrier was at rest.
+                let w = ((row % n) & 1 == dbParity ? Coefficients.dbRest : Coefficients.drRest) * turn - rest * turn, c = cosf(w), s = sinf(w)
                 var xr = c, xi = -s
                 let ur = b0 + b1 * c, ui = -b1 * s, dr = 1 + a1 * c, di = -a1 * s, size = dr * dr + di * di
                 let gr = (ur * dr + ui * di) / size, gi = (ui * dr - ur * di) / size

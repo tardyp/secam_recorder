@@ -60,11 +60,13 @@ a constant amplitude: `DeckBell` (`Stages.swift`) makes it again from the phase 
 | Colour | Overshoot Db / Dr, % | 10-90 % rise Db / Dr, samples | Noise power, codes² | Squared error against `deck` |
 |---|---|---|---|---|
 | deck-halos | 91 / 67 | 4 / 3 | 48.1 | 137.4 |
-| deck-halos, halos removed | 0 / 1 | 21 / 38 | 5.4 | 8.0 |
+| deck-halos, halos removed | 0 / 1 | 21 / 38 | 5.0 | 6.8 |
 | deck | 0 / 0 | 16 / 18 | 4.3 | 0 |
-| deck, halos removed | 4 / 6 | 41 / 43 | 2.1 | 29.6 |
+| deck, halos removed | 4 / 6 | 41 / 41 | 2.0 | 28.7 |
 
 - Looking for the lost amplitude by iteration (constant amplitude before the recorder's filter, known phase after) brings nothing.
+- The filter starts each line from the carrier at rest, as after the blanking. Starting from the colour of the first samples leaves more
+  error in the 40 first ones (77 instead of 49), which `halos.py` does not count, but less on bnlp c00 and c16.
 - On a real deck it smears colours: it must stay a choice of the user, or follow the overshoot measured on the tape.
 
 | Luma filter | Moving | M1 | Faint thin line kept |
@@ -72,9 +74,10 @@ a constant amplitude: `DeckBell` (`Stages.swift`) makes it again from the phase 
 | bands (Acquisition 1) | 0.84 | 0.72 | 98 % |
 | 2 past frames | 0.80 | 0.63 | 100 % |
 | 2 past frames, ±1 line | 0.45 | 0.49 | 66 % |
+| 2 past frames, ±1 line, gentle | 0.58 | 0.50 | 80 % |
 
 - `app` in the races is the application's own code (`Restoration.swift`): 0.21, 0.38, 0.32 and 88 % for colour, 0.81 and 0.61 on moving
-  luma, i.e. the same as here within 0.03. It measures the noise as it goes.
+  luma (2 past frames, and with the gentle next lines), i.e. the same as here within 0.03. It measures the noise as it goes.
 - Averaging luma over frames does little where the picture moves. Adding the next lines does more, but erases faint lines and fur.
 
 A real capture must settle whether there are halos or slow edges: `edges.py`.

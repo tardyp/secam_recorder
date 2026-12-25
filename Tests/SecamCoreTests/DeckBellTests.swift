@@ -67,11 +67,13 @@ final class DeckBellTests: XCTestCase {
         }
     }
 
-    /// An even colour stays exactly where it was, from the first sample of the line.
+    /// Grey stays exactly where it was, from the first sample of the line. An even colour settles after the blanking.
     func testEvenColoursAreKept() {
-        for f in [Coefficients.dbRest - 0.23, Coefficients.dbRest, Coefficients.drRest, Coefficients.drRest + 0.28] {
-            let result = DeckBell.run(Plane(width: h, height: 2, data: [Float](repeating: f, count: 2 * h)), dbParity: 0, sign: [1])
-            for x in 0..<h { XCTAssertEqual(result.data[x], f, accuracy: 1e-3) }
+        for (parity, rest) in [(0, Coefficients.dbRest), (1, Coefficients.drRest)] {
+            for f in [rest, rest - 0.23, rest + 0.23] {
+                let result = DeckBell.run(Plane(width: h, height: 2, data: [Float](repeating: f, count: 2 * h)), dbParity: parity, sign: [parity == 0 ? 1 : -1])
+                for x in (f == rest ? 0 : 250)..<h { XCTAssertEqual(result.data[x], f, accuracy: 1e-3) }
+            }
         }
     }
 
