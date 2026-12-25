@@ -37,7 +37,7 @@ final class TelevisionView: NSView {
     private let cabinet = NSView(), glass = NSView()
     private var places: [(view: NSView, area: NSRect)] = []
     private var pointed: Explained?
-    private var focus: NSKeyValueObservation?
+    private var focus: NSKeyValueObservation?, departure: NSObjectProtocol?
 
     init() {
         super.init(frame: .zero)
@@ -79,8 +79,11 @@ final class TelevisionView: NSView {
 
     override func viewDidMoveToWindow() {
         focus = window?.observe(\.firstResponder) { [weak self] window, _ in
-            // Not after a click, which may give the focus too.
-            if NSApp.currentEvent?.type == .keyDown, let control = window.firstResponder as? Explained { self?.point(control) }
+            guard let control = window.firstResponder as? Explained else { self?.point(nil); return }
+            if NSApp.currentEvent?.type == .keyDown { self?.point(control) }       // a click may give the focus too
+        }
+        departure = window.map {
+            NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: $0, queue: nil) { [weak self] _ in self?.point(nil) }
         }
     }
 

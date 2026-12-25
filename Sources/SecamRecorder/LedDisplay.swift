@@ -11,7 +11,7 @@ final class LedDisplay: NSView {
     var notice: String? { didSet { refresh() } }
     /// About the control under the pointer. Passes again and again, or once if `isBrief`.
     var hint: String? { didSet { refresh() } }
-    var isBrief = false
+    var isBrief = false { didSet { if isBrief, !oldValue, hint != nil { shown = nil; refresh() } } }
 
     private var shown: String?
     private var line: [String] = []                 // lit segments of each character

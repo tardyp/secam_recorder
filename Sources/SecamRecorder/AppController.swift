@@ -127,6 +127,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
 
     private func changed(_ new: Capture.State) {
         state = new
+        television.display.hint = nil           // the news first
+        switch state {
+        case .noAdapter, .failed: television.display.notice = nil
+        case .noPicture, .live: break
+        }
         if state == .live, !hasPlayed {
             hasPlayed = true
             if phase == .idle { television.display.notice = "Les réglages s'appliquent aussi à la vidéo enregistrée" }

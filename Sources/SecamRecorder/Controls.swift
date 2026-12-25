@@ -13,16 +13,18 @@ final class Key: NSButton, Explained {
     /// Keeps the key pressed.
     var isHeld = false { didSet { needsDisplay = true } }
 
+    private let latches: Bool                       // the state of the others changes at each click too, without meaning
     private let pressed: CGImage, disabled: CGImage?
 
     /// With an `effect`, each click presses or releases the key.
     init(_ name: String, _ effect: String? = nil, at area: NSRect, disabled: Drawing? = nil) {
         self.area = area
         explanation = effect.map { "\(name) : \($0)" } ?? name
+        latches = effect != nil
         pressed = Drawing.on.part(area)
         self.disabled = disabled?.image
         super.init(frame: .zero)
-        setButtonType(effect == nil ? .momentaryChange : .pushOnPushOff)
+        setButtonType(latches ? .pushOnPushOff : .momentaryChange)
         title = ""
         isBordered = false
         setAccessibilityLabel(name)
@@ -39,7 +41,7 @@ final class Key: NSButton, Explained {
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let image = isHighlighted || isHeld || state == .on ? pressed : isEnabled ? nil : disabled else { return }
+        guard let image = isHighlighted || isHeld || (latches && state == .on) ? pressed : isEnabled ? nil : disabled else { return }
         NSGraphicsContext.current!.imageInterpolation = .high
         NSImage(cgImage: image, size: area.size).draw(in: bounds)
     }
