@@ -19,7 +19,7 @@ The baseline has no `00-input` nor `40-discriminator`: if you need them, get the
 | AcquisitionAndLuma 1 banded luma shrinkage; 7 luma dropout repair; Temporal 3 recursive luma | `20-luma` → `20-luma` |
 | AcquisitionAndLuma 2 meter; FmDemod 3 noise meter; Joint 4 squelch | `00-input`, `30-bell`, `50-tracking` → measurement only (`metrics.carrier_level`, `noise_meter_R`, `local_q`) |
 | AcquisitionAndLuma 4 line-jitter registration, 5 continuous phase; Temporal 7 per-line alignment | `00-input` → `10-field-lines` |
-| FmDemod 2a porch padding; FmDemod 6, 7 (only if R ≈ 1) | `10-field-lines` → `30-bell` / `40-discriminator` |
+| FmDemod 6, 7 (only if R ≈ 1) | `10-field-lines` + `50-tracking` → `55-carrier`, which `60-colour` demodulates (`40-discriminator` is for the tracking only) |
 | FmDemod 2b half-sample, 2c clamp, 5 MAP de-emphasis; Joint 2 shelf, 3 Y/C delay | `55-carrier` + `50-tracking` → `60-colour` |
 | FmDemod 4 repair before de-emphasis with veto; Temporal 2 space-time click repair; Learned 5 click mask | `55-carrier` + `60-colour` → `70-repair` |
 | FmDemod 1 vertical fusion; Joint 1 luma-guided, 6, 8; Temporal 1 recursive fusion, 6 MC fusion; Learned 1–3, 7 | `70-repair` (+ `20-luma`, `30-bell`, other frames) → `70-repair` (or new `75-*` stage) |
@@ -96,9 +96,11 @@ Nine recordings of the adapter (6 to 13 s each, presumably one deck), imported w
 They showed three defects of the decoder, now corrected (`Stages.swift`):
 - **Bands of wrong colour**, 3 frames of 1960, below or above a missed slip of the V switch. In saturated blue the frequency is as plausible
   with either sign, but the carrier then has not the same size on Db and Dr lines: `LineTracker` compares them. The size of the line of the slip
-  is odd, so the frequency alone tells where it is. Wrong lines on the RF chunks: 4 of 180,000, instead of 6.
+  is odd, so the frequency alone tells where it is. Even small gains count there: asking for more undoes 99 moves, 93 of them good.
+  Wrong lines on the RF chunks: 4 of 180,000, instead of 6.
 - **Purple left edge**, +14 Cb and +8 Cr codes, fading over 25 chroma samples: the bell filter started each line from nothing. `Carrier` puts the
   carrier at rest before it (FmDemod 2a). Going on with the frequency of the first samples instead gives up to twice the noise there.
 - **Streaks of one line**: dropouts, where the carrier falls to 13 % of its size (median), often on two lines of the same component, which defeats
   a median of three. `ClickRepair` takes the neighbours whose carrier is good. In still areas, samples off by more than 20 codes went from
-  0.209 % to 0.015 %, and the squared error from 30.6 to 21.1.
+  0.142 % to 0.020 %. Saturated colours have a weak carrier too: without sparing the lines that look like a neighbour, the figure is 0.016 %,
+  but the edges of the bars of the synthetic card get mixed (squared error 167, against 163 now and 162 without any repair).

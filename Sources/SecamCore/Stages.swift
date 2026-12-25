@@ -320,11 +320,12 @@ public enum ClickRepair {
             }
         }
         // A dropout often lasts several lines, so that the median is wrong too: what tells the good ones is the size of their carrier.
+        // But that of a saturated colour may be weak as well: down to a quarter of the usual size, a line like its neighbour is kept.
         let strength = strength(re: re, im: im)
         return steady.read { steady in strength.read { strength in
             Plane(width: h, height: n) { l, o in
                 let near = [(-4, Float(0.3)), (-2, 1), (2, 1), (4, 0.3)].filter { l + $0.0 >= 0 && l + $0.0 < n }
-                let c = steady + l * h, own = strength + l * h
+                let c = steady + l * h, own = strength + l * h, above = l >= 2 ? -2 * h : 2 * h, below = l + 2 < n ? 2 * h : -2 * h
                 for x in 0..<h {
                     guard own[x] < 0.6 else { o[x] = c[x]; continue }
                     var sum: Float = 0, weights: Float = 0
@@ -332,8 +333,9 @@ public enum ClickRepair {
                         let i = down * h + x, w = share * own[i] * own[i]
                         sum += w * c[i]; weights += w
                     }
-                    // All of it below 0.3, unless the neighbours are no better.
-                    let part = min((0.6 - own[x]) / 0.3, 1) / (weights + own[x] * own[x] + 1e-4)
+                    let isOdd = max(0, min(1, (min(abs(c[x + above] - c[x]), abs(c[x + below] - c[x])) - 0.03) / 0.05))
+                    let share = max(max(0, min(1, (0.25 - own[x]) / 0.1)), min(1, (0.6 - own[x]) / 0.3) * isOdd)
+                    let part = share / (weights + own[x] * own[x] + 1e-4)
                     o[x] = c[x] + part * (sum - weights * c[x])
                 }
             }

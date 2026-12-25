@@ -39,6 +39,17 @@ final class CarrierTests: XCTestCase {
         }
     }
 
+    /// Where the colours tell the signs apart, the slip is placed on its very line.
+    func testSlipInGreyIsFoundExactly() {
+        for line in [1, 50, 51, n - 1] {
+            let sign = (0..<n).map { $0 < line ? 1 : -1 }, (cb, cr) = chroma(sign: sign) { _ in (0.1, -0.2) }
+            let bell = Bell.run(cb: cb, cr: cr), costs = LineTracker.costs(Discriminator.run(re: bell.re, im: bell.im))
+            let found = LineTracker.track(costs, LineTracker.levels(re: bell.re, im: bell.im))
+            // A single line at either end is not worth a slip.
+            XCTAssertEqual(found.sign, line == 1 ? [Int](repeating: -1, count: n) : line == n - 1 ? [Int](repeating: 1, count: n) : sign)
+        }
+    }
+
     /// Grey is grey from the first sample of the line, with either V sign. The last ones miss what follows the line.
     func testLineStartIsNotTinted() {
         let sign = (0..<n).map { $0 < 60 ? 1 : -1 }, (cb, cr) = chroma(sign: sign) { _ in (0, 0) }
@@ -58,18 +69,22 @@ final class CarrierTests: XCTestCase {
         let (carrier, colour) = decode(cb, cr, sign: sign), clean = ClickRepair.run(colour, re: carrier.re, im: carrier.im)
         func worst(_ p: Plane) -> Float { [60, 62].flatMap { l in hole.map { abs(p.data[l * h + $0] - 0.3) } }.max()! }
         XCTAssertGreaterThan(worst(colour), 0.5)
-        XCTAssertLessThan(worst(clean), 0.1)
+        XCTAssertLessThan(worst(clean), 0.15)
     }
 
-    /// Lines that differ are kept while their carrier is good, or when no neighbour is better.
+    /// A saturated area whose carrier is weak keeps its colour up to its last line, and so do details whose carrier is good.
     func testOnlyDropoutsAreRepaired() {
         let sign = [Int](repeating: 1, count: n)
-        for size: Float in [40, 0] {
-            let (cb, cr) = chroma(sign: sign, size: { _, _ in size }) { l in (l / 2 % 8 < 4 ? 0.09 : -0.09, 0) }
-            let (carrier, colour) = decode(cb, cr, sign: sign)
-            let clean = ClickRepair.run(colour, re: carrier.re, im: carrier.im)
-            XCTAssertTrue(clean.data.allSatisfy { $0.isFinite })
-            XCTAssertEqual(clean.data, colour.data)
+        for (size, colours) in [(Float(17), (Float(0.4), Float(-0.1))), (40, (0.09, -0.09))] {
+            let (cb, cr) = chroma(sign: sign, size: { l, _ in l < 40 ? size : 40 }) { l in (l < 40 || l / 2 % 8 < 4 ? colours.0 : colours.1, 0) }
+            let (carrier, colour) = decode(cb, cr, sign: sign), clean = ClickRepair.run(colour, re: carrier.re, im: carrier.im)
+            XCTAssertLessThan(zip(clean.data, colour.data).map { abs($0 - $1) }.max()!, 0.01)
         }
+    }
+
+    /// Without a signal, the result stays finite.
+    func testNoSignalStaysFinite() {
+        let sign = [Int](repeating: 1, count: n), nothing = Plane(width: h, height: n), (carrier, colour) = decode(nothing, nothing, sign: sign)
+        XCTAssertTrue(ClickRepair.run(colour, re: carrier.re, im: carrier.im).data.allSatisfy { $0.isFinite && abs($0) < 2 })
     }
 }
