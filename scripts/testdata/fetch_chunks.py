@@ -29,9 +29,9 @@ def copy_own(source: str, i: int) -> None:
     out.mkdir(parents=True, exist_ok=True)
     with open(candidate["video"], "rb") as video, (out / "video.yuv").open("wb") as copy:
         video.seek(candidate["start"] * chip.FRAME_BYTES)
-        for _ in range(FRAMES):
+        for _ in range(candidate["frames"]):
             copy.write(video.read(chip.FRAME_BYTES))
-    chip.write_index(out / "index.csv", FRAMES)
+    chip.write_index(out / "index.csv", candidate["frames"])
 
 
 class Chunk:

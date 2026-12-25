@@ -11,6 +11,7 @@ from secamlib.chip import FRAME_BYTES, write_index
 from secamlib.common import CANDIDATES, SLOTS, write_json
 
 CHUNK, PROBE = 500, 50      # frames
+SHORTEST = 82               # scripts/research/measure.py reads up to this frame
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("folder", type=Path)
 parser.add_argument("--name", required=True)
@@ -22,9 +23,9 @@ path = (args.folder / "video.yuv").resolve()
 if not path.exists():
     raise SystemExit(f"{path} does not exist")
 frames = path.stat().st_size // FRAME_BYTES     # the last frame may be cut if the disk was full
-count = min(SLOTS, frames // CHUNK)
-if count == 0:
-    raise SystemExit(f"{path}: {frames} frames, at least {CHUNK} are needed")
+if frames < SHORTEST:
+    raise SystemExit(f"{path}: {frames} frames, at least {SHORTEST} are needed")
+count, length = max(1, min(SLOTS, frames // CHUNK)), min(CHUNK, frames)     # a short recording makes a single, shorter chunk
 with path.open("rb") as video:
     for i in range(count):
         start = i * frames // count
@@ -33,6 +34,6 @@ with path.open("rb") as video:
         video.seek(start * FRAME_BYTES)
         (folder / "video.yuv").write_bytes(video.read(PROBE * FRAME_BYTES))
         write_index(folder / "index.csv", PROBE)
-        write_json(folder / "candidate.json", {"source": f"own-{args.name}", "index": i, "start": start, "video": str(path)})
+        write_json(folder / "candidate.json", {"source": f"own-{args.name}", "index": i, "start": start, "frames": length, "video": str(path)})
         write_json(folder / "probe.json", {"ok": True, "reason": "", "frames": PROBE})
 print(f"{count} candidates in {CANDIDATES / f'own-{args.name}'}")

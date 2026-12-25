@@ -49,7 +49,7 @@ selection = {}
 for folder in sorted(p for p in CANDIDATES.iterdir() if p.is_dir()):
     found = {int(p.parent.name[1:]): read_json(p) for p in sorted(folder.glob("c*/features.json"))}
     ok = [i for i, feature in found.items() if feature["ok"]]
-    if len(ok) < args.keep:
+    if len(ok) < min(args.keep, len(found)):        # a short recording of your own has a single candidate
         print(f"{folder.name}: only {len(ok)} usable candidates", file=sys.stderr)
     kept = [ok[i] for i in choose(np.array([[found[i][k] for k in FEATURES] for i in ok]), args.keep)] if ok else []
     selection[folder.name] = {"indices": kept, "features": {str(i): found[i] for i in ok}}

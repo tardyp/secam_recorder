@@ -204,7 +204,7 @@ swift test -c release
 
 Les tests comparent chaque étape du décodeur à l'instantané enregistré dans `test_data/snapshots/` ; sans données, ils sont ignorés. Chaque instantané contient les tableaux (`.npy`), les paramètres (`meta.json`) et une image à regarder (`preview.png`). Après un changement voulu du résultat, enregistrez-les de nouveau avec `scripts/testdata/make_snapshots.sh`.
 
-Pour ajouter vos propres données brutes : `scripts/testdata/import_raw.py <dossier> --name <nom>`, puis de nouveau `all.sh`. `scripts/research/` sert à mesurer le bruit et à essayer d'autres traitements (voir `IDEAS.md`).
+Pour ajouter vos propres données brutes : `scripts/testdata/import_raw.py <dossier> --name <nom>`, puis de nouveau `all.sh`. Il faut au moins 82 images, soit un peu plus de 3 secondes. `scripts/research/` sert à mesurer le bruit et à essayer d'autres traitements (voir `IDEAS.md`).
 
 ## Remerciements
 

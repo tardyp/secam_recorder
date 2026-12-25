@@ -80,4 +80,22 @@ a constant amplitude: `DeckBell` (`Stages.swift`) makes it again from the phase 
   luma (2 past frames, and with the gentle next lines), i.e. the same as here within 0.03. It measures the noise as it goes.
 - Averaging luma over frames does little where the picture moves. Adding the next lines does more, but erases faint lines and fur.
 
-A real capture must settle whether there are halos or slow edges: `edges.py`.
+## On real captures
+
+Nine recordings of the adapter (6 to 13 s each, presumably one deck), imported with `import_raw.py`. Their stages were dumped to
+`test_data/research/own/<chunk>` with `secam-pipeline snapshot --frames 50:130`, for `--data own`.
+
+- **This deck has the bell**: no halos (overshoot of 1 % over all edges, against 67 to 91 % for `deck-halos`) but slow edges. `halos` only
+  smears: 10-90 % rise from 24 / 33 to 43 / 40 samples (Db / Dr), and small red letters fade.
+- The noise power is 17 to 33 codes², 5 times that of `deck`, and comes after the limiter of the deck (R of 0.86 to 0.94).
+- `app` colour: M1 of 0.27, moving 0.14 (worst tape 0.29), faint 8x8 spot kept at 83 %. No trail seen behind moving people.
+- `app` luma: M1 of 0.90, and 0.77 with the next lines.
+- `sharp-colour` after `colour-noise`: rise from 17 / 18 to 15 / 14 samples, overshoot of 3 % at most, noise power up by half but still about
+  half that of the decoder.
+
+Left to solve:
+- The tracker misses some slips of the V switch near the top: 3 frames of 1960, all on 17h47 (33, 154, 190), have a band of wrong colour
+  over up to 7/36 of the height. The sign at the end of the previous frame is not used (Temporal 4).
+- Colour is off at the start of each line, by about +12 Cb and +7 Cr codes, fading over 25 chroma samples. The synthetic card and the RF
+  chunks show it too, so it comes from the decoder.
+- Streaks of one line, blue, red or pink, survive `ClickRepair` and `colour-noise`, mostly in dark scenes.
