@@ -9,7 +9,7 @@ func fail(_ message: String) -> Never {
     exit(2)
 }
 
-let filterNames: [(String, PictureFilters)] = [("colour-noise", .colourNoise), ("sharp-colour", .sharpColour), ("luma-noise", .lumaNoise), ("next-lines", .nextLines)]
+let filterNames: [(String, PictureFilters)] = [("colour-noise", .colourNoise), ("sharp-colour", .sharpColour), ("luma-noise", .lumaNoise), ("next-lines", .nextLines), ("halos", .halos)]
 
 let usage = """
 usage: secam-pipeline decode <in.yuv> <out.yuv> [--frames START:END] [--filters a,b,...] [--bench]

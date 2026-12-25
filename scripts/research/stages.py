@@ -47,6 +47,13 @@ def restore(looks, filters: str) -> list[tuple[np.ndarray, np.ndarray]]:
     return [(r["luma"]["luma"], r["repair"]["clean"] * CODES) for r in results]
 
 
+def restore_folder(folder: Path, looks, filters: str) -> list:
+    """The looks of a folder of test_data/research after the filters of the application, `halos` included."""
+    with tempfile.TemporaryDirectory() as out:
+        subprocess.run([pipeline_bin(), "restore", folder, "--out", out, "--filters", filters], check=True)
+        return [f.with_colour((load(Path(out, f"frame-{f.number:06d}"))["repair"]["clean"] * CODES).astype(np.float32)) for f in looks]
+
+
 def is_db(tracking: dict) -> np.ndarray:
     """Whether each field line carries Db."""
     return np.arange(len(tracking["meta"]["sign"])) % 2 == tracking["meta"]["dbParity"]

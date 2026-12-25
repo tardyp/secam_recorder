@@ -176,6 +176,49 @@ public enum LineTracker {
         }
         return (best!.1, best!.2)
     }
+
+    /// Row where line `l` of `lines` was demodulated with the chosen V sign.
+    static func row(_ l: Int, of lines: Int, dbParity: Int, sign: [Int]) -> Int {
+        (l & 1 == dbParity) == (sign[l] > 0) ? l : lines + l
+    }
+}
+
+/// Removes the coloured halos of a tape whose player lacks the bell filter of SECAM recorders (LA7337 data sheet).
+///
+/// These record the carrier divided by 4, with raised sidebands: colour then overshoots at each edge unless the player undoes it before
+/// multiplying by 4 again. Here only the phase is left, but that carrier had a constant amplitude, so it can be made again from it.
+/// On a player that has the bell, this would smear colours by about 2 us.
+public enum DeckBell {
+    /// Only the rows of `freq` that the tracker chose are computed; the others are 0.
+    public static func run(_ freq: Plane, dbParity: Int, sign: [Int]) -> Plane {
+        let n = freq.height / 2, h = freq.width
+        // Bell (1 + j1.26F) / (1 + j16F), which near its centre is a filter with one pole of the carrier at baseband.
+        let centre = 4.286, t = 2 * Coefficients.rate * 2 / (2 * .pi * centre / 4), t1 = 16 * t, t2 = 1.26 * t
+        let b0 = Float((1 + t2) / (1 + t1)), b1 = Float((1 - t2) / (1 + t1)), a1 = Float((1 - t1) / (1 + t1))
+        let rest = Float(centre - Coefficients.carrier), turn = Float(2 * .pi / (4 * Coefficients.rate))    // radians per MHz
+        let lowest = Float(3.85 - Coefficients.carrier), highest = Float(4.80 - Coefficients.carrier)
+        return freq.read { freq in
+            Plane(width: h, height: 2 * n) { row, out in
+                for x in 0..<h { out[x] = 0 }
+                guard row == LineTracker.row(row % n, of: n, dbParity: dbParity, sign: sign) else { return }
+                let f = freq + row * h
+                func step(_ x: Int) -> Float { (max(lowest, min(highest, f[x])) - rest) * turn }
+                // The line is supposed to have been even before its start.
+                let w = (8..<40).map(step).sorted()[16], c = cosf(w), s = sinf(w)
+                var xr = c, xi = -s
+                let ur = b0 + b1 * c, ui = -b1 * s, dr = 1 + a1 * c, di = -a1 * s, size = dr * dr + di * di
+                let gr = (ur * dr + ui * di) / size, gi = (ui * dr - ur * di) / size
+                var yr = gr * xr - gi * xi, yi = gr * xi + gi * xr, phase: Float = 0
+                for x in 0..<h {
+                    if x > 0 { phase += step(x) }
+                    let nr = cosf(phase), ni = sinf(phase)
+                    let zr = b0 * nr + b1 * xr - a1 * yr, zi = b0 * ni + b1 * xi - a1 * yi
+                    out[x] = atan2f(zi * yr - zr * yi, zr * yr + zi * yi) / turn + rest
+                    (xr, xi, yr, yi) = (nr, ni, zr, zi)
+                }
+            }
+        }
+    }
 }
 
 /// Frequency to normalised Db or Dr, band-limited and de-emphasised.
@@ -185,8 +228,7 @@ public enum ColourFinish {
         let filter = Coefficients.shared, taps = filter.colour, b0 = filter.b0, b1 = filter.b1, a1 = filter.a1
         return freq.read { freq in
             Plane(width: h, height: n) { l, out in
-                let isDb = l & 1 == dbParity, positive = isDb == (sign[l] > 0)
-                let f = freq + ((positive ? 0 : n) + l) * h
+                let isDb = l & 1 == dbParity, f = freq + LineTracker.row(l, of: n, dbParity: dbParity, sign: sign) * h
                 let rest = isDb ? Coefficients.dbRest : Coefficients.drRest, scale: Float = isDb ? 1 / 0.23 : 1 / 0.28
                 withUnsafeTemporary(h + 8) { t in
                     for x in 0..<h + 8 { t[x] = max(-1.6, min(1.6, (f[max(0, min(h - 1, x - 4))] - rest) * scale)) }

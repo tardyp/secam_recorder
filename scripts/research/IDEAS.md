@@ -29,29 +29,43 @@ The baseline has no `00-input` nor `40-discriminator`: if you need them, get the
 
 ## Results so far
 
-Run `deck.py` once, then `race.py`, `race_luma.py` and `edges.py`; they work in memory and need no stage folder.
+Run `deck.py` once, then `race.py`, `race_luma.py`, `edges.py` and `halos.py`; they work in memory and need no stage folder.
 
 **The chunks are not what a deck delivers.** Decks undo a pre-emphasis of the divided chroma with a bell at 1.0715 MHz (LA7337 data sheet).
-vhs-decode does not, hence halos of 30 to 77 % after colour edges and about 5 times the noise power in `baseline`. With the bell (`deck`)
-the overshoot is 0 to 2 % on the three tapes, with nothing fitted. Do not tune a filter on `baseline`, and do not correct halos before
-seeing them on a real capture.
+vhs-decode does not, hence halos of 30 to 77 % after colour edges and about 4 times the noise power in `baseline`. With the bell (`deck`)
+the overshoot is 0 to 2 % on the three tapes, with nothing fitted. Do not tune a filter on `baseline`.
+
+`deck` also restores the broadcast pre-emphasis with its phase. Its first version did not: colour was 1 us late, with edges of 18 to 28
+samples instead of 11 to 25, and a sharpening tuned on it (100 kHz, x3) overshoots by up to 34 % on the present one.
 
 Error left by the colour filters on `deck` (18 chunks; the decoder is 1). Moving areas are scored on made pairs, which rank the filters but
 flatter them; M1 uses real pairs, in still areas:
 
 | Colour filter | Moving | Worst chunk, moving | M1 | Faint 8x8 spot kept |
 |---|---|---|---|---|
-| guided 3x3 (Joint 1) | 0.42 | 0.62 | 0.55 | 81 % |
-| fusion ±4 (FmDemod 1) | 0.48 | 0.63 | 0.58 | 97 % |
-| recursive (Temporal 1) | 0.34 | 0.80 | 0.43 | 96 % |
-| **patches, 2 past frames** | 0.20 | 0.32 | 0.38 | 90 % |
-| patches, t±1 | 0.19 | 0.33 | 0.36 | 91 % |
-| patches, t±2 (second pass) | 0.11 | 0.23 | n/a | 90 % |
+| guided 3x3 (Joint 1) | 0.41 | 0.64 | 0.49 | 78 % |
+| fusion ±4 (FmDemod 1) | 0.47 | 0.60 | 0.53 | 95 % |
+| recursive (Temporal 1) | 0.36 | 0.74 | 0.33 | 96 % |
+| **patches, 2 past frames** | 0.19 | 0.37 | 0.32 | 87 % |
+| patches, t±1 | 0.18 | 0.38 | 0.32 | 88 % |
+| patches, t±2 (second pass) | 0.10 | 0.32 | n/a | 87 % |
 
 - One frame of delay (t±1) brings nothing over 2 past frames.
-- `sharpen` after `patches` narrows colour edges from 18-28 to 10-17 samples, with 0 to 14 % overshoot. The noise stays below that of the
-  decoder on 15 chunks of 18, but exceeds it on bnlp c00, tf1 c04 and tf1 c08: its strength must follow the noise. On `baseline` it would
-  only strengthen the halos: it must also follow the edges measured on the tape.
+- `sharpen` after `patches` (200 kHz, x2) narrows colour edges from 11-25 to 8-22 samples, with at most 5 % overshoot, and the noise stays
+  below that of the decoder on every chunk. Stronger settings overshoot by more than 10 % on some tape, or exceed that noise.
+
+**Halos** (`halos.py`). `deck-halos` is a deck without the bell. After the x4 only the phase of the carrier is left, but the divided one had
+a constant amplitude: `DeckBell` (`Stages.swift`) makes it again from the phase and applies the bell, which at baseband has a single pole.
+
+| Colour | Overshoot Db / Dr, % | 10-90 % rise Db / Dr, samples | Noise power, codes² | Squared error against `deck` |
+|---|---|---|---|---|
+| deck-halos | 91 / 67 | 4 / 3 | 48.1 | 137.4 |
+| deck-halos, halos removed | 0 / 1 | 21 / 38 | 5.4 | 8.0 |
+| deck | 0 / 0 | 16 / 18 | 4.3 | 0 |
+| deck, halos removed | 4 / 6 | 41 / 43 | 2.1 | 29.6 |
+
+- Looking for the lost amplitude by iteration (constant amplitude before the recorder's filter, known phase after) brings nothing.
+- On a real deck it smears colours: it must stay a choice of the user, or follow the overshoot measured on the tape.
 
 | Luma filter | Moving | M1 | Faint thin line kept |
 |---|---|---|---|
@@ -59,7 +73,7 @@ flatter them; M1 uses real pairs, in still areas:
 | 2 past frames | 0.80 | 0.63 | 100 % |
 | 2 past frames, ±1 line | 0.45 | 0.49 | 66 % |
 
-- `app` in the races is the application's own code (`Restoration.swift`): 0.22, 0.32, 0.37 and 91 % for colour, 0.81 and 0.61 on moving
+- `app` in the races is the application's own code (`Restoration.swift`): 0.21, 0.38, 0.32 and 88 % for colour, 0.81 and 0.61 on moving
   luma, i.e. the same as here within 0.03. It measures the noise as it goes.
 - Averaging luma over frames does little where the picture moves. Adding the next lines does more, but erases faint lines and fur.
 

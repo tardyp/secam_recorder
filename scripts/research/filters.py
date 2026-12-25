@@ -231,7 +231,7 @@ def patches(looks, frames=(-2, -1, 0), lines=4, samples=0, step=3, hy=0.03, hc=0
     return result
 
 
-def sharpen(planes, zero=0.1, ratio=3.0):
+def sharpen(planes, zero=0.2, ratio=2.0):
     """Raises the colour above `zero` MHz, up to `ratio` times, to undo the slow edges that decks leave. Only for denoised colour."""
     a, b = 2 * RATE / (2 * np.pi * zero), 2 * RATE / (2 * np.pi * zero * ratio)
     result = []

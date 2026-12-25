@@ -42,7 +42,8 @@ public final class Decoder {
         let bell = Bell.run(cb: lines.cb, cr: lines.cr)
         let freq = Discriminator.run(re: bell.re, im: bell.im)
         let costs = LineTracker.costs(freq), (dbParity, sign) = LineTracker.track(costs)
-        let colour = ColourFinish.run(freq: freq, dbParity: dbParity, sign: sign)
+        let steady = filters.contains(.halos) ? DeckBell.run(freq, dbParity: dbParity, sign: sign) : freq
+        let colour = ColourFinish.run(freq: steady, dbParity: dbParity, sign: sign)
         let clean = ClickRepair.run(colour)
         let picture = restorer.run(luma: luma, colour: clean, dbParity: dbParity, phase: phase, filters: filters)
         Compose.run(luma: picture.luma, clean: picture.colour, g: g, dbParity: dbParity, dst, dstStride)
@@ -53,7 +54,7 @@ public final class Decoder {
     }
 }
 
-/// Everything the stages computed for one frame, before `Decoder.filters`.
+/// Everything the stages computed for one frame, before `PictureRestorer`.
 public struct FrameStages {
     public let errors: [Float]
     public let phase: Int

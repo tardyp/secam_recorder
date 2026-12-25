@@ -13,9 +13,11 @@ public struct PictureFilters: OptionSet {
     public static let lumaNoise = PictureFilters(rawValue: 4)
     /// Makes `lumaNoise` use the next lines too, at the expense of fine detail. Nothing by itself.
     public static let nextLines = PictureFilters(rawValue: 8)
+    /// Removes the coloured halos of some players: see `DeckBell`, which `Decoder` runs before the others.
+    public static let halos = PictureFilters(rawValue: 16)
 }
 
-/// Applies `PictureFilters` to successive pictures. Averages only what differs by no more than noise, so that motion leaves no trail.
+/// Applies `PictureFilters` but `halos` to successive pictures. Averages only what differs by no more than noise, so that motion leaves no trail.
 /// scripts/research/IDEAS.md tells how the filters were chosen.
 public final class PictureRestorer {
     private var past: [Look] = []       // latest first
@@ -217,11 +219,11 @@ enum LumaPatches {
     }
 }
 
-/// Raises the colour above 100 kHz, up to 3 times.
+/// Raises the colour above 200 kHz, up to twice. More would leave halos: see scripts/research/edges.py.
 enum ColourSharpener {
     static func run(_ colour: Plane) -> Plane {
         let h = colour.width, n = colour.height
-        let t1 = 2 * Coefficients.rate / (2 * .pi * 0.1), t2 = 2 * Coefficients.rate / (2 * .pi * 0.3)
+        let t1 = 2 * Coefficients.rate / (2 * .pi * 0.2), t2 = 2 * Coefficients.rate / (2 * .pi * 0.4)
         let b0 = Float((1 + t1) / (1 + t2)), b1 = Float((1 - t1) / (1 + t2)), a1 = Float((1 - t2) / (1 + t2))
         return colour.read { colour in
             Plane(width: h, height: n) { l, out in

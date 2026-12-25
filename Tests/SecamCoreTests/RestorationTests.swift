@@ -101,8 +101,8 @@ final class RestorationTests: XCTestCase {
     func testSharpening() {
         let slow = plane(h) { _, x in x < 100 ? 0 : 0.4 * (1 - exp(-Float(x - 100) / 10)) }
         let sharp = PictureRestorer().run(luma: plane(w) { _, _ in 120 }, colour: slow, dbParity: 0, phase: 0, filters: .sharpColour).colour
-        XCTAssertGreaterThan(sharp.data[105], 1.5 * slow.data[105])
-        XCTAssertLessThan(sharp.data[0..<h].max()!, 0.45)
+        XCTAssertGreaterThan(sharp.data[105], 1.2 * slow.data[105])
+        XCTAssertLessThan(sharp.data[0..<h].max()!, 0.41)
         XCTAssertEqual(sharp.data[50], 0, accuracy: 1e-4)
         XCTAssertEqual(sharp.data[h - 1], 0.4, accuracy: 0.002)
     }

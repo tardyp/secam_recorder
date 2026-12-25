@@ -27,7 +27,8 @@ Le bouton **Réglages** ouvre un volet à droite de l'image. Au premier lancemen
 | Réglage | Effet | À savoir |
 |---|---|---|
 | **Réduire le bruit des couleurs** | efface les traînées colorées | le plus utile ; peut atténuer de très petites taches de couleur pâle |
-| **Couleurs plus nettes** | resserre les contours des couleurs | renforce le bruit : à essayer avec le précédent. Décochez-le si un halo apparaît autour des objets colorés |
+| **Supprimer les halos** | efface les bords colorés autour des objets | à cocher seulement si vous en voyez : sinon, les couleurs bavent vers la droite |
+| **Couleurs plus nettes** | resserre les contours des couleurs | renforce un peu le bruit : à essayer avec **Réduire le bruit des couleurs** |
 | **Réduire le grain de l'image** | calme le fourmillement | agit surtout là où rien ne bouge |
 | **Plus fort** | complète le précédent, même en mouvement | efface aussi les détails les plus fins, comme les cheveux |
 | **Écouter sur le Mac** | coupe ou remet le haut-parleur du Mac | ne change pas le son enregistré |
@@ -84,7 +85,7 @@ flowchart TD
     B --> C[2. Égaliser U et V<br>et filtrer en cloche]
     C --> D[3. Démoduler la FM]
     D --> E[4. Identifier Db et Dr<br>et le signe de V]
-    E --> F[5. Désaccentuer et nettoyer]
+    E --> F[5. Supprimer les halos si demandé,<br>désaccentuer et nettoyer]
     F --> R[6. Réduire le bruit<br>selon les réglages]
     B -->|luminance| R
     R --> G[7. Recomposer l'image]
@@ -106,15 +107,17 @@ On en déduit $D_b = (f - 4{,}250)/0{,}230$ et $D_r = (f - 4{,}40625)/0{,}280$, 
 
 **5. Nettoyer.** On applique la désaccentuation du standard SECAM (85 kHz / 255 kHz). Les parasites typiques de la FM sont remplacés par la médiane des lignes voisines de même composante.
 
+Avant cela, le réglage **Supprimer les halos** corrige un défaut de lecture. Un magnétoscope SECAM divise par 4 la fréquence de la sous-porteuse avant de l'enregistrer, et renforce ses bandes latérales. À la lecture, il doit défaire ce renforcement avec un filtre en cloche à 1,07 MHz, puis multiplier par 4. Sans ce filtre, chaque contour de couleur est suivi d'un halo. L'application reconstitue la porteuse divisée par 4 à partir de la phase, sachant que son amplitude était constante, lui applique le filtre, puis reprend la fréquence. Sur les cassettes d'essai lues sans ce filtre, le halo passe de 70 à 90 % du contour à environ 1 %.
+
 **6. Réduire le bruit**, si les réglages le demandent. Le bruit change d'une ligne et d'une image à l'autre, alors que la scène change peu : une moyenne l'efface.
 
 - *Couleurs* : chaque point est moyenné avec ceux de même composante des lignes voisines et des deux images précédentes. Un point ne compte que si ses alentours se ressemblent, en couleur et en luminance, au bruit près. Le niveau du bruit est mesuré en continu. Ainsi, ce qui bouge ne laisse pas de traînée.
-- *Netteté* : les magnétoscopes étalent les contours des couleurs sur environ 3 µs. Un filtre renforce les fréquences au-dessus de 100 kHz, 3 fois au plus.
+- *Netteté* : les magnétoscopes étalent les contours des couleurs sur 2 à 4 µs. Un filtre renforce les fréquences au-dessus de 200 kHz, 2 fois au plus.
 - *Grain* : la même moyenne, sur la luminance, avec les deux images précédentes et, pour **Plus fort**, les lignes voisines.
 
 **7. Recomposer.** Comme dans un téléviseur SECAM, chaque ligne reprend la composante manquante de ses voisines. La luminance est filtrée au-dessus de 3,4 MHz pour retirer le reste de sous-porteuse.
 
-Sur un MacBook Pro à Core i5-4278U, le décodage prend environ 9 ms par image, pour 40 ms disponibles. Avec tous les réglages de l'image, il faut 2 à 3 fois plus de temps (6 ms au lieu de 2,6 sur un Mac M1).
+Sur un MacBook Pro à Core i5-4278U, le décodage prend environ 9 ms par image, pour 40 ms disponibles. Avec tous les réglages de l'image, il faut 2 à 3 fois plus de temps (6 ms au lieu de 2,2 sur un Mac M1).
 
 ### Le son
 
