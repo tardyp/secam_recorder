@@ -1,4 +1,5 @@
 import Foundation
+import SecamKernels
 
 /// Optional treatments of the decoded picture. None is applied unless asked for.
 public struct PictureFilters: OptionSet {
@@ -64,8 +65,7 @@ public final class PictureRestorer {
             var values = [Float]()
             values.reserveCapacity(lines.count * samples)
             for l in lines { for s in 0..<samples { values.append(abs(difference(l * w + margin + 9 * s))) } }
-            values.sort()
-            return values[values.count / 2]
+            return values.withUnsafeMutableBufferPointer { SecamCore.median($0.baseAddress!, $0.count) }
         }
         var smallest = now.read { p in median { p[$0 + step * w] - p[$0] } }
         if let earlier = earlier { smallest = min(smallest, now.read { p in earlier.read { q in median { p[$0] - q[$0] } } }) }
@@ -112,28 +112,6 @@ struct NoiseLevel {
     }
 }
 
-/// About exp(-u), for u >= 0.
-@inline(__always) private func falloff(_ u: Float) -> Float {
-    var w = max(0, 1 - u / 16)
-    w *= w; w *= w; w *= w
-    return w * w
-}
-
-/// Adds the squares of the differences between two rows.
-@inline(__always) private func addSquares(_ a: UnsafePointer<Float>, _ b: UnsafePointer<Float>, _ weight: Float, to sum: UnsafeMutablePointer<Float>, _ count: Int) {
-    for x in 0..<count { let d = a[x] - b[x]; sum[x] += weight * d * d }
-}
-
-/// Sums over 2r + 1 samples; the ends are repeated.
-@inline(__always) private func slidingSum(_ a: UnsafePointer<Float>, _ r: Int, to out: UnsafeMutablePointer<Float>, _ count: Int) {
-    var sum = Float(r) * a[0]
-    for x in 0...r { sum += a[x] }
-    for x in 0..<count {
-        out[x] = sum
-        sum += a[min(x + r + 1, count - 1)] - a[max(x - r, 0)]
-    }
-}
-
 /// Mean of the samples of the same component whose surroundings are alike in luma and in colour, up to noise.
 enum ColourPatches {
     static func run(_ now: Look, _ past: [Look], dbNoise: Float, drNoise: Float, lumaNoise: Float) -> Plane {
@@ -148,31 +126,26 @@ enum ColourPatches {
             Plane(width: h, height: n) { l, out in
                 let sigma = l & 1 == now.dbParity ? dbNoise : drNoise
                 let colourScale = 1 / (4 * 15 * 2 * sigma * sigma)      // 3 lines, the middle one counting twice, x 15 samples
-                withUnsafeTemporary(4 * h) { memory in
-                    let squares = memory, lumaSum = memory + h, colourSum = memory + 2 * h, weights = memory + 3 * h
+                withUnsafeTemporary(4 * h + 32) { memory in
+                    let lumaSum = memory, colourSum = memory + h, weights = memory + 2 * h, scratch = memory + 3 * h, count = Int32(h)
                     for x in 0..<h { out[x] = colour[l * h + x]; weights[x] = 1 }
                     for (look, down) in places where l + down >= 0 && l + down < n {
                         look.narrow.read { other in
-                            for x in 0..<h { squares[x] = 0 }
-                            for row in l - 1...l + 1 {
+                            func pair(_ row: Int) -> (UnsafePointer<Float>, UnsafePointer<Float>) {
                                 let r = max(0, min(n - 1, row)), s = max(0, min(n - 1, r + down))
-                                addSquares(narrow + r * h, other + s * h, 1, to: squares, h)
+                                return (narrow + r * h, other + s * h)
                             }
-                            slidingSum(squares, 2, to: lumaSum, h)
+                            let (a0, b0) = pair(l - 1), (a1, b1) = pair(l), (a2, b2) = pair(l + 1)
+                            secam_distance(a0, b0, a1, b1, a2, b2, 1, 2, scratch, lumaSum, count)
                         }
                         look.colour.read { other in
-                            for x in 0..<h { squares[x] = 0 }
-                            for (row, weight) in [(l - 2, Float(1)), (l, 2), (l + 2, 1)] {
+                            func pair(_ row: Int) -> (UnsafePointer<Float>, UnsafePointer<Float>) {
                                 let isInside = min(row, row + down) >= 0 && max(row, row + down) < n, r = isInside ? row : l
-                                addSquares(colour + r * h, other + (r + down) * h, weight, to: squares, h)
+                                return (colour + r * h, other + (r + down) * h)
                             }
-                            slidingSum(squares, 7, to: colourSum, h)
-                            let source = other + (l + down) * h
-                            for x in 0..<h {
-                                let w = falloff(0.03 * max(0, lumaSum[x] * lumaScale - 1.3) + 0.5 * max(0, colourSum[x] * colourScale - 1.2))
-                                out[x] += w * source[x]
-                                weights[x] += w
-                            }
+                            let (a0, b0) = pair(l - 2), (a1, b1) = pair(l), (a2, b2) = pair(l + 2)
+                            secam_distance(a0, b0, a1, b1, a2, b2, 2, 7, scratch, colourSum, count)
+                            secam_add_alike(other + (l + down) * h, lumaSum, lumaScale, 1.3, 0.03, colourSum, colourScale, 1.2, 0.5, out, weights, count)
                         }
                     }
                     for x in 0..<h { out[x] /= weights[x] }
@@ -193,23 +166,18 @@ enum LumaPatches {
         let scale = 1 / (27 * 2 * noise * noise)                        // 3 lines x 9 samples
         return now.luma.read { luma in
             Plane(width: w, height: n) { l, out in
-                withUnsafeTemporary(3 * w) { memory in
-                    let squares = memory, sums = memory + w, weights = memory + 2 * w
+                withUnsafeTemporary(3 * w + 24) { memory in
+                    let sums = memory, weights = memory + w, scratch = memory + 2 * w, count = Int32(w)
                     for x in 0..<w { out[x] = luma[l * w + x]; weights[x] = 1 }
                     for (other, down) in places where l + down >= 0 && l + down < n {
                         other.read { other in
-                            for x in 0..<w { squares[x] = 0 }
-                            for row in l - 1...l + 1 {
+                            func pair(_ row: Int) -> (UnsafePointer<Float>, UnsafePointer<Float>) {
                                 let r = max(0, min(n - 1, row)), s = max(0, min(n - 1, r + down))
-                                addSquares(luma + r * w, other + s * w, 1, to: squares, w)
+                                return (luma + r * w, other + s * w)
                             }
-                            slidingSum(squares, 4, to: sums, w)
-                            let source = other + (l + down) * w
-                            for x in 0..<w {
-                                let share = falloff(strictness * max(0, sums[x] * scale - 1.2))
-                                out[x] += share * source[x]
-                                weights[x] += share
-                            }
+                            let (a0, b0) = pair(l - 1), (a1, b1) = pair(l), (a2, b2) = pair(l + 1)
+                            secam_distance(a0, b0, a1, b1, a2, b2, 1, 4, scratch, sums, count)
+                            secam_add_alike(other + (l + down) * w, sums, scale, 1.2, strictness, nil, 0, 0, 0, out, weights, count)
                         }
                     }
                     for x in 0..<w { out[x] /= weights[x] }
@@ -229,7 +197,11 @@ enum ColourSharpener {
             Plane(width: h, height: n) { l, out in
                 let c = colour + l * h
                 // The line is supposed to have been even before its start.
-                let base = UnsafeBufferPointer(start: c, count: 12).sorted()[6]
+                var base: Float = 0
+                withUnsafeTemporary(12) { start in
+                    for x in 0..<12 { start[x] = c[x] }
+                    base = median(start, 12)
+                }
                 var x1: Float = 0, y1: Float = 0
                 for x in 0..<h { let v = c[x] - base; y1 = b0 * v + b1 * x1 - a1 * y1; x1 = v; out[x] = y1 + base }
             }

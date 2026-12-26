@@ -1,4 +1,5 @@
-import Foundation
+import Accelerate
+import SecamKernels
 
 // Each stage reads only the results of earlier ones, so that it can run alone on a snapshot.
 // "Sign +" and "sign -" are the two possible states of the chip's V switch on a line: both are
@@ -11,27 +12,24 @@ private let width = Decoder.width, half = Decoder.half
 public enum Calibration {
     /// Unexplained energy for each of `Geometry.all`.
     public static func errors(_ src: UnsafePointer<UInt8>, _ stride: Int) -> [Float] {
-        let geometries = Geometry.all
+        let geometries = Geometry.all, columns = 16, size = Decoder.rows * columns
         var errors = [Float](repeating: 0, count: geometries.count)
-        errors.withUnsafeMutableBufferPointer { out in
-            let out = out.baseAddress!
-            DispatchQueue.concurrentPerform(iterations: geometries.count) { gi in
-                let g = geometries[gi]
-                var error: Float = 0
-                var line = [Float](repeating: 0, count: g.lines)
-                for x in Swift.stride(from: 41, to: 1400, by: 96) {
-                    for l in 0..<g.lines {
-                        var s: Float = 0
-                        for (k, w) in g.weights[l].enumerated() { s += w * (Float(src[(g.first[l] + k) * stride + x]) - 128) }
-                        line[l] = s
-                    }
-                    for r in 0..<Decoder.rows {
-                        let i = Int(g.position[r]), f = g.position[r] - Float(i)
-                        let e = Float(src[r * stride + x]) - 128 - (line[i] * (1 - f) + line[i + 1] * f)
-                        error += e * e
+        withUnsafeTemporary(size) { samples in
+            for r in 0..<Decoder.rows {
+                for c in 0..<columns - 1 { samples[r * columns + c] = Float(src[r * stride + 41 + 96 * c]) - 128 }
+                samples[r * columns + columns - 1] = 0
+            }
+            errors.withUnsafeMutableBufferPointer { out in
+                let out = out.baseAddress!
+                DispatchQueue.concurrentPerform(iterations: geometries.count) { gi in
+                    let g = geometries[gi]
+                    withUnsafeTemporary(g.lines * columns + size) { lines in
+                        for l in 0..<g.lines {
+                            secam_combine(samples + g.first[l] * columns, columns, g.weights[l], Int32(g.weights[l].count), lines + l * columns, Int32(columns))
+                        }
+                        out[gi] = secam_stretch_error(samples, lines, g.position, Int32(Decoder.rows), lines + g.lines * columns)
                     }
                 }
-                out[gi] = error
             }
         }
         return errors
@@ -51,11 +49,7 @@ public enum FieldLines {
         let w = width
         return Plane.together(widths: w, half, half, height: g.lines) { l, luma, cb, cr in
             withUnsafeTemporary(2 * w) { sum in
-                for x in 0..<2 * w { sum[x] = 0 }
-                for (k, weight) in g.weights[l].enumerated() {
-                    let row = src + (g.first[l] + k) * stride
-                    for x in 0..<2 * w { sum[x] += weight * Float(row[x]) }
-                }
+                secam_combine_bytes(src + g.first[l] * stride, stride, g.weights[l], Int32(g.weights[l].count), sum, Int32(2 * w))
                 for x in 0..<w { luma[x] = sum[2 * x] }
                 let gain = g.weights[l].reduce(0, +) * 128
                 for s in 0..<half {
@@ -76,8 +70,7 @@ public enum LumaFilter {
                 let sum = luma + l * w
                 withUnsafeTemporary(w + 30) { y in
                     for x in 0..<w + 30 { y[x] = sum[max(0, min(w - 1, x - 15))] }
-                    for x in 0..<w { out[x] = 0 }
-                    for (k, c) in taps.enumerated() { for x in 0..<w { out[x] += c * y[x + k] } }
+                    secam_fir(y, taps, Int32(taps.count), out, Int32(w))
                 }
             }
         }
@@ -100,16 +93,7 @@ public enum Bell {
                         i[x] = inside ? cb[s] : 0
                         q[x] = inside ? cr[s] : 0
                     }
-                    for x in 0..<h { re0[x] = 0; im0[x] = 0; re1[x] = 0; im1[x] = 0 }
-                    for k in 0..<pad {
-                        let a = filterRe[k], b = filterIm[k], pi = i + pad + before - k, pq = q + pad + before - k
-                        // Inverting V only changes the sign of its two products.
-                        for x in 0..<h {
-                            let ai = a * pi[x], bi = b * pi[x], aq = a * pq[x], bq = b * pq[x]
-                            re0[x] += ai - bq; im0[x] += bi + aq
-                            re1[x] += ai + bq; im1[x] += bi - aq
-                        }
-                    }
+                    secam_bell(i + pad + before, q + pad + before, filterRe, filterIm, Int32(pad), re0, im0, re1, im1, Int32(h))
                 }
             }
         } }
@@ -123,9 +107,16 @@ public enum Discriminator {
         return re.read { re in im.read { im in
             Plane(width: h, height: rows) { row, out in
                 let fr = re + row * h, fi = im + row * h
-                for x in 1..<h {
-                    out[x] = atan2f(fi[x] * fr[x - 1] - fr[x] * fi[x - 1], fr[x] * fr[x - 1] + fi[x] * fi[x - 1]) * rate
+                withUnsafeTemporary(2 * h) { y in
+                    let x = y + h
+                    for s in 1..<h {
+                        y[s] = fi[s] * fr[s - 1] - fr[s] * fi[s - 1]
+                        x[s] = fr[s] * fr[s - 1] + fi[s] * fi[s - 1]
+                    }
+                    var count = Int32(h - 1)
+                    vvatan2f(out + 1, y + 1, x + 1, &count)
                 }
+                for x in 1..<h { out[x] *= rate }
                 out[0] = out[1]
             }
         } }
@@ -139,18 +130,19 @@ public enum LineTracker {
         let n = freq.height / 2, h = freq.width
         return freq.read { freq in
             Plane(width: 4, height: n) { l, cost in
-                withUnsafeTemporary(24) { v in
-                    var sorted = UnsafeMutableBufferPointer(start: v, count: 24)
+                let blocks = 13, groups = 16
+                withUnsafeTemporary(25 * groups) { v in
+                    let medians = v + 24 * groups
                     for s in 0..<2 {
                         let out = freq + (s * n + l) * h
+                        for x in 0..<24 { for b in 0..<groups { v[groups * x + b] = b < blocks ? out[12 + 24 * b + x] : 0 } }
+                        secam_medians24(v, medians)
                         var db: Float = 0, dr: Float = 0
-                        for block in 0..<13 {
-                            for x in 0..<24 { v[x] = out[12 + 24 * block + x] }
-                            sorted.sort()
-                            let m = (v[11] + v[12]) / 2, eb = abs(m - Coefficients.dbRest) / 0.23, er = abs(m - Coefficients.drRest) / 0.28
+                        for b in 0..<blocks {
+                            let eb = abs(medians[b] - Coefficients.dbRest) / 0.23, er = abs(medians[b] - Coefficients.drRest) / 0.28
                             db += max(eb - 0.75, 0) + 0.15 * eb; dr += max(er - 0.75, 0) + 0.15 * er
                         }
-                        cost[2 * s] = db / 13; cost[2 * s + 1] = dr / 13
+                        cost[2 * s] = db / Float(blocks); cost[2 * s + 1] = dr / Float(blocks)
                     }
                 }
             }
@@ -163,12 +155,10 @@ public enum LineTracker {
         return re.read { re in im.read { im in
             Plane(width: 2, height: n) { l, level in
                 withUnsafeTemporary(count) { v in
-                    var sorted = UnsafeMutableBufferPointer(start: v, count: count)
                     for s in 0..<2 {
                         let row = (s * n + l) * h + 12
                         for i in 0..<count { let a = re[row + 8 * i], b = im[row + 8 * i]; v[i] = (a * a + b * b).squareRoot() }
-                        sorted.sort()
-                        level[s] = logf(max(v[count / 2], 1e-3))
+                        level[s] = logf(max(median(v, count), 1e-3))
                     }
                 }
             }
@@ -183,17 +173,19 @@ public enum LineTracker {
         let n = costs.height, cost = costs.data, level = levels.data
         var best: (Float, Int, [Int])?
         for parity in 0..<2 {
-            var d: [Float] = [0, 0], back = [[Int]](repeating: [0, 1], count: n), size: [Float] = [0, 0]
+            var d = SIMD2<Float>(), back = [SIMD2<Int>](repeating: SIMD2(0, 1), count: n), size = d
             for l in 0..<n {
                 let isDb = l & 1 == parity
-                let e = isDb ? [cost[4 * l], cost[4 * l + 2]] : [cost[4 * l + 3], cost[4 * l + 1]]
-                let now = isDb ? [level[2 * l], level[2 * l + 1]] : [level[2 * l + 1], level[2 * l]]
+                let e = isDb ? SIMD2(cost[4 * l], cost[4 * l + 2]) : SIMD2(cost[4 * l + 3], cost[4 * l + 1])
+                let now = isDb ? SIMD2(level[2 * l], level[2 * l + 1]) : SIMD2(level[2 * l + 1], level[2 * l])
                 if l > 0 {
-                    let stay = (0..<2).map { d[$0] + max(0, min(1, abs(now[$0] - size[$0]) - 0.3)) }
-                    for j in 0..<2 where d[1 - j] + 3 < stay[j] { back[l][j] = 1 - j }
-                    d = (0..<2).map { back[l][$0] == $0 ? stay[$0] : d[1 - $0] + 3 }
+                    let before = d
+                    for j in 0..<2 {
+                        let stay = before[j] + max(0, min(1, abs(now[j] - size[j]) - 0.3)), slip = before[1 - j] + 3
+                        if slip < stay { back[l][j] = 1 - j; d[j] = slip } else { d[j] = stay }
+                    }
                 }
-                for j in 0..<2 { d[j] += e[j] }
+                d += e
                 size = now
             }
             var j = d[0] <= d[1] ? 0 : 1
@@ -270,14 +262,23 @@ public enum DeckBell {
                 var xr = c, xi = -s
                 let ur = b0 + b1 * c, ui = -b1 * s, dr = 1 + a1 * c, di = -a1 * s, size = dr * dr + di * di
                 let gr = (ur * dr + ui * di) / size, gi = (ui * dr - ur * di) / size
-                var yr = gr * xr - gi * xi, yi = gr * xi + gi * xr, phase: Float = 0
-                for x in 0..<h {
-                    if x > 0 { phase += step(x) }
-                    let nr = cosf(phase), ni = sinf(phase)
-                    let zr = b0 * nr + b1 * xr - a1 * yr, zi = b0 * ni + b1 * xi - a1 * yi
-                    out[x] = atan2f(zi * yr - zr * yi, zr * yr + zi * yi) / turn + rest
-                    (xr, xi, yr, yi) = (nr, ni, zr, zi)
+                var yr = gr * xr - gi * xi, yi = gr * xi + gi * xr
+                withUnsafeTemporary(3 * h) { phase in
+                    let cosine = phase + h, sine = cosine + h
+                    phase[0] = 0
+                    for x in 1..<h { phase[x] = phase[x - 1] + step(x) }
+                    var count = Int32(h)
+                    vvsincosf(sine, cosine, phase, &count)
+                    // The rotation from each sample to the next takes the place of the carrier.
+                    for x in 0..<h {
+                        let nr = cosine[x], ni = sine[x]
+                        let zr = b0 * nr + b1 * xr - a1 * yr, zi = b0 * ni + b1 * xi - a1 * yi
+                        sine[x] = zi * yr - zr * yi; cosine[x] = zr * yr + zi * yi
+                        (xr, xi, yr, yi) = (nr, ni, zr, zi)
+                    }
+                    vvatan2f(out, sine, cosine, &count)
                 }
+                for x in 0..<h { out[x] = out[x] / turn + rest }
             }
         }
     }
@@ -294,7 +295,7 @@ public enum ColourFinish {
                 let rest = isDb ? Coefficients.dbRest : Coefficients.drRest, scale: Float = isDb ? 1 / 0.23 : 1 / 0.28
                 withUnsafeTemporary(h + 8) { t in
                     for x in 0..<h + 8 { t[x] = max(-1.6, min(1.6, (f[max(0, min(h - 1, x - 4))] - rest) * scale)) }
-                    for x in 0..<h { var s: Float = 0; for k in 0..<9 { s += taps[k] * t[x + k] }; out[x] = s }
+                    secam_fir(t, taps, Int32(taps.count), out, Int32(h))
                 }
                 var base: Float = 0
                 for x in 0..<40 { base += out[x] / 40 }
@@ -347,20 +348,23 @@ public enum ClickRepair {
     private static func strength(re: Plane, im: Plane) -> Plane {
         let n = re.height, h = re.width
         var sizes = stride(from: 0, to: re.data.count, by: 97).map { hypotf(re.data[$0], im.data[$0]) }
-        sizes.sort()
-        let scale = 1 / max(sizes[sizes.count / 2], 1e-3)
+        let usual = sizes.withUnsafeMutableBufferPointer { median($0.baseAddress!, $0.count) }, scale = 1 / max(usual, 1e-3)
         return re.read { re in im.read { im in
             Plane(width: h, height: n) { l, out in
-                withUnsafeTemporary(2 * h) { size in
-                    let mean = size + h, re = re + l * h, im = im + l * h
+                let pad = 13
+                withUnsafeTemporary(h + 4 + pad + h + 1) { memory in
+                    let size = memory + 2, mean = memory + h + 4 + pad, re = re + l * h, im = im + l * h
                     for x in 0..<h { size[x] = scale * (re[x] * re[x] + im[x] * im[x]).squareRoot() }
-                    for x in 0..<h {
-                        mean[x] = (size[max(x - 2, 0)] + size[max(x - 1, 0)] + size[x] + size[min(x + 1, h - 1)] + size[min(x + 2, h - 1)]) / 5
-                        out[x] = 1
-                    }
-                    for back in -1...13 {
-                        for x in max(back, 0)..<min(h + back, h) { out[x] = mean[x - back] < out[x] ? mean[x - back] : out[x] }
-                    }
+                    for x in 1...2 { size[-x] = size[0]; size[h - 1 + x] = size[h - 1] }
+                    for x in 0..<h { mean[x] = (size[x - 2] + size[x - 1] + size[x] + size[x + 1] + size[x + 2]) / 5 }
+                    for x in 1...pad { mean[-x] = 1 }
+                    mean[h] = 1
+                    // Smallest of 2, 4, then 8 samples, and of the 15 from x - 13 to x + 1.
+                    let least = mean - pad, count = h + pad + 1
+                    for x in 0..<count - 1 { least[x] = min(least[x], least[x + 1]) }
+                    for x in 0..<count - 3 { least[x] = min(least[x], least[x + 2]) }
+                    for x in 0..<count - 7 { least[x] = min(least[x], least[x + 4]) }
+                    for x in 0..<h { out[x] = min(1, min(least[x], least[x + 7])) }
                 }
             }
         } }
@@ -372,26 +376,20 @@ public enum ClickRepair {
 /// Colours are multiplied by `saturation`, at least 1, but not beyond the legal range: both components stop together, which keeps the hue.
 public enum Compose {
     public static func run(luma: Plane, clean: Plane, g: Geometry, dbParity: Int, saturation: Float = 1, _ dst: UnsafeMutablePointer<UInt8>, _ dstStride: Int) {
-        let n = g.lines, w = width, h = half
+        let n = g.lines, w = width, h = half, cbScale = Float(0.564 / 1.505 * 224), crScale = Float(-0.713 / 1.902 * 224)
         luma.read { luma in clean.read { clean in
             inParallel(Decoder.rows) { r in
                 let p = g.position[r], i = min(Int(p), n - 2), f = p - Float(i)
-                let out = dst + r * dstStride, y0 = luma + i * w, y1 = y0 + w
-                for x in 0..<w { out[2 * x] = UInt8(max(1, min(254, y0[x] + (y1[x] - y0[x]) * f + 0.5))) }
-                withUnsafeTemporary(2 * h) { cb in
-                    let cr = cb + h
-                    for (parity, row, scale) in [(dbParity, cb, Float(0.564 / 1.505 * 224)), (1 - dbParity, cr, Float(-0.713 / 1.902 * 224))] {
-                        var lo = i & 1 == parity ? i : i - 1, k = (p - Float(lo)) / 2
-                        if lo < 0 { lo += 2; k = 0 } else if lo + 2 >= n { k = 0 }
-                        let c0 = clean + lo * h, c1 = k == 0 ? c0 : c0 + 2 * h
-                        for x in 0..<h { row[x] = scale * (c0[x] + (c1[x] - c0[x]) * k) }
-                    }
-                    for x in 0..<h {
-                        let gain = max(1, min(saturation, 112 / max(abs(cb[x]), abs(cr[x]))))
-                        out[4 * x + 1] = UInt8(max(1, min(254, 128.5 + gain * cb[x])))
-                        out[4 * x + 3] = UInt8(max(1, min(254, 128.5 + gain * cr[x])))
-                    }
+                let y = luma + i * w
+                /// The two lines around the row that have a component, and how far it is from the first to the second.
+                func lines(_ parity: Int) -> (UnsafePointer<Float>, UnsafePointer<Float>, Float) {
+                    var lo = i & 1 == parity ? i : i - 1, k = (p - Float(lo)) / 2
+                    if lo < 0 { lo += 2; k = 0 } else if lo + 2 >= n { k = 0 }
+                    let c = clean + lo * h
+                    return (c, k == 0 ? c : c + 2 * h, k)
                 }
+                let (cb0, cb1, cbPart) = lines(dbParity), (cr0, cr1, crPart) = lines(1 - dbParity)
+                secam_compose(y, y + w, f, cb0, cb1, cbPart, cbScale, cr0, cr1, crPart, crScale, saturation, dst + r * dstStride, Int32(h))
             }
         } }
     }

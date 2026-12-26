@@ -69,3 +69,21 @@ func withUnsafeTemporary(_ count: Int, _ body: (UnsafeMutablePointer<Float>) -> 
     defer { p.deallocate() }
     body(p)
 }
+
+/// The value that sorting would put at index `count / 2`, without sorting. Reorders the values.
+func median(_ values: UnsafeMutablePointer<Float>, _ count: Int) -> Float {
+    let middle = count / 2
+    var first = 0, last = count - 1
+    while first < last {
+        let pivot = values[(first + last) / 2]
+        var i = first, j = last
+        while i <= j {
+            while values[i] < pivot { i += 1 }
+            while values[j] > pivot { j -= 1 }
+            if i <= j { (values[i], values[j]) = (values[j], values[i]); i += 1; j -= 1 }
+        }
+        // From first to j: at most the pivot. From i to last: at least the pivot.
+        if middle <= j { last = j } else if middle >= i { first = i } else { break }
+    }
+    return values[middle]
+}

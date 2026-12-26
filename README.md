@@ -121,7 +121,7 @@ Avant cela, le réglage **Anti-halos** corrige un défaut de lecture. Un magnét
 
 **7. Recomposer.** Comme dans un téléviseur SECAM, chaque ligne reprend la composante manquante de ses voisines. La luminance est filtrée au-dessus de 3,4 MHz pour retirer le reste de sous-porteuse. Le bouton **Couleur** multiplie les deux composantes par un même nombre ; une couleur déjà vive s'arrête à la limite permise sans changer de teinte.
 
-Sur un Mac Apple Silicon, le décodage prend environ 3 ms par image, pour 40 ms disponibles, et 6 à 8 ms avec tous les réglages de l'image. Un MacBook Pro à Core i5-4278U est environ 4 fois plus lent.
+Sur un Mac Apple Silicon (M1), le décodage prend environ 2 ms par image, pour 40 ms disponibles, et moins de 4 ms avec tous les réglages de l'image. Les anciens Mac Intel sont plus lents ; cette version n'y a pas encore été chronométrée.
 
 ### Le son
 
@@ -193,7 +193,7 @@ L'application est créée dans `dist/`.
 
 Le téléviseur est dessiné dans `Resources/Television.svg`. Après une retouche, `swift scripts/render_television.swift` refait les images de `Resources/Television`.
 
-Le décodage SECAM est dans `Sources/SecamCore` : `Decoder.swift` enchaîne les étapes de `Stages.swift`, puis `Restoration.swift` réduit le bruit.
+Le décodage SECAM est dans `Sources/SecamCore` : `Decoder.swift` enchaîne les étapes de `Stages.swift`, puis `Restoration.swift` réduit le bruit. Les boucles les plus longues sont en C dans `Sources/SecamKernels`, vectorisées pour Apple Silicon (NEON) et pour Intel (AVX2 si le processeur en dispose, sinon SSE, avec le même résultat au bit près).
 
 ### Essayer les réglages sans cassette
 
