@@ -87,6 +87,9 @@ Nine recordings of the adapter (6 to 13 s each, presumably one deck), imported w
 
 - **This deck has the bell**: no halos (overshoot of 1 % over all edges, against 67 to 91 % for `deck-halos`) but slow edges. `halos` only
   smears: 10-90 % rise from 24 / 33 to 43 / 40 samples (Db / Dr), and small red letters fade.
+- **Colour lost**, as the slope of the filtered colour against the decoder's, over blocks of 32 x 16 pixels, in the 30 % most coloured ones of
+  frames 40 to 50: `halos` keeps 62 to 95 % (median 74 %), `colour-noise` 89 to 100 % and `sharp-colour` 100 to 103 %. `Decoder.saturation` makes
+  up for it, with the noise; leaving `halos` off is better on this deck.
 - The noise power is 12 to 20 codes², 4 times that of `deck`, and comes after the limiter of the deck (R of 0.86 to 0.94).
 - `app` colour: M1 of 0.25, moving 0.20 (worst tape 0.33), faint 8x8 spot kept at 84 %. No trail seen behind moving people.
 - `app` luma: M1 of 0.90, and 0.77 with the next lines.

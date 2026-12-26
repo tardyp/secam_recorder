@@ -12,7 +12,7 @@ func fail(_ message: String) -> Never {
 let filterNames: [(String, PictureFilters)] = [("colour-noise", .colourNoise), ("sharp-colour", .sharpColour), ("luma-noise", .lumaNoise), ("next-lines", .nextLines), ("halos", .halos)]
 
 let usage = """
-usage: secam-pipeline decode <in.yuv> <out.yuv> [--frames START:END] [--filters a,b,...] [--bench]
+usage: secam-pipeline decode <in.yuv> <out.yuv> [--frames START:END] [--filters a,b,...] [--saturation 1.4] [--bench]
        secam-pipeline snapshot <in.yuv> --out <dir> [--frames START:END] [--stages a,b,...]
        secam-pipeline stage <name> --frame-dir <dir> [--out <dir>]
        secam-pipeline rerun --from <name> --frame-dir <dir> --out <dir>
@@ -91,6 +91,10 @@ func decode(_ arguments: Arguments) {
     guard let out = fopen(arguments.positional[1], "wb") else { fail("cannot write \(arguments.positional[1])") }
     let decoder = Decoder()
     decoder.filters = filters(arguments["filters"])
+    if let text = arguments["saturation"] {
+        guard let saturation = Float(text), saturation >= 1 else { fail("bad saturation \(text): at least 1") }
+        decoder.saturation = saturation
+    }
     var src = [UInt8](repeating: 0, count: frameSize), dst = src
     var elapsed: UInt64 = 0, timed = 0
     for frame in 0..<range.upperBound {
@@ -182,7 +186,7 @@ let command = CommandLine.arguments.dropFirst(), rest = command.dropFirst()
 do {
     switch command.first {
     case "decode":
-        decode(Arguments(rest, options: ["frames", "filters"], flags: ["bench"]))
+        decode(Arguments(rest, options: ["frames", "filters", "saturation"], flags: ["bench"]))
     case "snapshot":
         try snapshot(Arguments(rest, options: ["out", "frames", "stages"]))
     case "stage":

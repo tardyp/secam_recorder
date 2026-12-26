@@ -368,19 +368,29 @@ public enum ClickRepair {
 }
 
 /// Stretches the field lines back to a 720x576 picture, Y0 Cb Y1 Cr.
+///
+/// Colours are multiplied by `saturation`, at least 1, but not beyond the legal range: both components stop together, which keeps the hue.
 public enum Compose {
-    public static func run(luma: Plane, clean: Plane, g: Geometry, dbParity: Int, _ dst: UnsafeMutablePointer<UInt8>, _ dstStride: Int) {
+    public static func run(luma: Plane, clean: Plane, g: Geometry, dbParity: Int, saturation: Float = 1, _ dst: UnsafeMutablePointer<UInt8>, _ dstStride: Int) {
         let n = g.lines, w = width, h = half
         luma.read { luma in clean.read { clean in
             inParallel(Decoder.rows) { r in
                 let p = g.position[r], i = min(Int(p), n - 2), f = p - Float(i)
                 let out = dst + r * dstStride, y0 = luma + i * w, y1 = y0 + w
                 for x in 0..<w { out[2 * x] = UInt8(max(1, min(254, y0[x] + (y1[x] - y0[x]) * f + 0.5))) }
-                for (parity, offset, scale) in [(dbParity, 1, Float(0.564 / 1.505 * 224)), (1 - dbParity, 3, Float(-0.713 / 1.902 * 224))] {
-                    var lo = i & 1 == parity ? i : i - 1, k = (p - Float(lo)) / 2
-                    if lo < 0 { lo += 2; k = 0 } else if lo + 2 >= n { k = 0 }
-                    let c0 = clean + lo * h, c1 = k == 0 ? c0 : c0 + 2 * h
-                    for x in 0..<h { out[4 * x + offset] = UInt8(max(1, min(254, 128.5 + scale * (c0[x] + (c1[x] - c0[x]) * k)))) }
+                withUnsafeTemporary(2 * h) { cb in
+                    let cr = cb + h
+                    for (parity, row, scale) in [(dbParity, cb, Float(0.564 / 1.505 * 224)), (1 - dbParity, cr, Float(-0.713 / 1.902 * 224))] {
+                        var lo = i & 1 == parity ? i : i - 1, k = (p - Float(lo)) / 2
+                        if lo < 0 { lo += 2; k = 0 } else if lo + 2 >= n { k = 0 }
+                        let c0 = clean + lo * h, c1 = k == 0 ? c0 : c0 + 2 * h
+                        for x in 0..<h { row[x] = scale * (c0[x] + (c1[x] - c0[x]) * k) }
+                    }
+                    for x in 0..<h {
+                        let gain = max(1, min(saturation, 112 / max(abs(cb[x]), abs(cr[x]))))
+                        out[4 * x + 1] = UInt8(max(1, min(254, 128.5 + gain * cb[x])))
+                        out[4 * x + 3] = UInt8(max(1, min(254, 128.5 + gain * cr[x])))
+                    }
                 }
             }
         } }

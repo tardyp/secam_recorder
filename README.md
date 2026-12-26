@@ -31,9 +31,10 @@ Les commandes n'ont pas de texte : passez la souris dessus, l'afficheur rouge di
 | **Écoute** | haut-parleur | coupe ou remet le haut-parleur du Mac | ne change pas le son enregistré |
 | **Son amplifié** | triangle qui monte | renforce le son, très faible à la sortie de l'adaptateur, et réduit le souffle de la bande | à enfoncer si le son est trop faible |
 | **Anti-bruit couleurs** | points de couleur barrés | efface les traînées colorées | le plus utile ; peut atténuer de très petites taches de couleur pâle |
-| **Anti-halos** | disque bordé de couleurs, barré | efface les bords colorés autour des objets | à enfoncer seulement si vous en voyez : sinon, les couleurs bavent vers la droite |
+| **Anti-halos** | disque bordé de couleurs, barré | efface les bords colorés autour des objets | à enfoncer seulement si vous en voyez : sinon, les couleurs bavent vers la droite et pâlissent |
 | **Couleurs nettes** | triangle rouge et bleu | resserre les contours des couleurs | renforce un peu le bruit : à essayer avec **Anti-bruit couleurs** |
-| **Anti-grain**, bouton rotatif | disques de moins en moins tachetés | 1 : calme le fourmillement, surtout là où rien ne bouge ; 2 : même en mouvement | sur 2, efface aussi les détails les plus fins, comme les cheveux |
+| **Couleur**, bouton rotatif du haut | disques de plus en plus colorés | rend les couleurs plus vives, de 20 % par position, jusqu'à 80 % | renforce autant le bruit de couleur ; sur 2, compense à peu près ce qu'**Anti-halos** retire |
+| **Anti-grain**, bouton rotatif du bas | disques de moins en moins tachetés | 1 : calme le fourmillement, surtout là où rien ne bouge ; 2 : même en mouvement | sur 2, efface aussi les détails les plus fins, comme les cheveux |
 
 La fenêtre montre l'image à sa taille réelle, 768 × 576. Faites-la glisser par le bois du téléviseur, et changez sa taille par ses bords : elle garde ses proportions. Pour quitter, utilisez le menu ou ⌘Q.
 
@@ -118,7 +119,7 @@ Avant cela, le réglage **Anti-halos** corrige un défaut de lecture. Un magnét
 - *Netteté* : les magnétoscopes étalent les contours des couleurs sur 2 à 4 µs. Un filtre renforce les fréquences au-dessus de 200 kHz, 2 fois au plus.
 - *Grain* : la même moyenne, sur la luminance, avec les deux images précédentes et, sur la position 2, les lignes voisines.
 
-**7. Recomposer.** Comme dans un téléviseur SECAM, chaque ligne reprend la composante manquante de ses voisines. La luminance est filtrée au-dessus de 3,4 MHz pour retirer le reste de sous-porteuse.
+**7. Recomposer.** Comme dans un téléviseur SECAM, chaque ligne reprend la composante manquante de ses voisines. La luminance est filtrée au-dessus de 3,4 MHz pour retirer le reste de sous-porteuse. Le bouton **Couleur** multiplie les deux composantes par un même nombre ; une couleur déjà vive s'arrête à la limite permise sans changer de teinte.
 
 Sur un Mac Apple Silicon, le décodage prend environ 3 ms par image, pour 40 ms disponibles, et 6 à 8 ms avec tous les réglages de l'image. Un MacBook Pro à Core i5-4278U est environ 4 fois plus lent.
 

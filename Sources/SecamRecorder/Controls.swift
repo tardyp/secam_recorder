@@ -53,21 +53,30 @@ final class Key: NSButton, Explained {
     override func drawFocusRingMask() { focusRingMaskBounds.fill() }
 }
 
-/// The three-position knob that reduces the grain. Click for the next position, click a mark, drag, or use the arrow keys.
+/// A knob with a mark for each position. Click for the next position, click a mark, drag, or use the arrow keys.
 final class Knob: NSControl, Explained {
-    let area = NSRect(x: 1060, y: 536, width: 116, height: 122)
-    var explanation: String {
-        "Anti-grain \(position) : " + ["image laissée telle quelle", "réduit le grain, surtout là où rien ne bouge",
-                                       "plus fort, efface aussi les détails les plus fins, comme les cheveux"][position]
-    }
+    let area: NSRect
+    var explanation: String { "\(name) \(position) : \(effects[position])" }
     var position = 0 { didSet { turn() } }
 
-    private static let centre = CGPoint(x: 58, y: 46), step: CGFloat = 50 * .pi / 180           // from the bottom left of the area
-    private static let marks = [-1, 0, 1].map { CGPoint(x: centre.x + 62 * sin($0 * step), y: centre.y + 62 * cos($0 * step)) }
-    private let cap = CALayer(), lit = marks.map { _ in CALayer() }
-    private var pressedAt: NSPoint?                                                             // until the pointer moves away
+    private let name: String, effects: [String]     // one per position
+    private let centre: CGPoint, step: CGFloat      // from the bottom left of the area; radians between two marks, the middle one being at the top
+    private let marks: [CGPoint]
+    private let cap = CALayer(), lit: [CALayer]
+    private var pressedAt: NSPoint?                 // until the pointer moves away
 
-    init() {
+    init(_ name: String, _ effects: [String], at area: NSRect, step degrees: CGFloat) {
+        self.name = name
+        self.effects = effects
+        self.area = area
+        let centre = CGPoint(x: area.width / 2, y: 24), step = degrees * .pi / 180
+        self.centre = centre
+        self.step = step
+        marks = effects.indices.map {
+            let angle = CGFloat($0 - effects.count / 2) * step
+            return CGPoint(x: centre.x + 33 * sin(angle), y: centre.y + 33 * cos(angle))
+        }
+        lit = effects.map { _ in CALayer() }
         super.init(frame: .zero)
         wantsLayer = true
         cap.masksToBounds = true
@@ -79,20 +88,20 @@ final class Knob: NSControl, Explained {
         turn()
         setAccessibilityElement(true)
         setAccessibilityRole(.slider)
-        setAccessibilityLabel("Anti-grain")
+        setAccessibilityLabel(name)
         setAccessibilityMinValue(0)
-        setAccessibilityMaxValue(2)
+        setAccessibilityMaxValue(effects.count - 1)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    private var discs: [(CALayer, CGPoint, CGFloat)] { [(cap, Self.centre, 30.5)] + zip(lit, Self.marks).map { ($0, $1, 10) } }
+    private var discs: [(CALayer, CGPoint, CGFloat)] { [(cap, centre, 15.25)] + zip(lit, marks).map { ($0, $1, 7.5) } }
     private var scale: CGFloat { bounds.width / area.width }
 
     private func turn() {
         CATransaction.begin()
         CATransaction.setAnimationDuration(0.13)
-        cap.setValue(CGFloat(1 - position) * Self.step, forKeyPath: "transform.rotation.z")
+        cap.setValue(CGFloat(effects.count / 2 - position) * step, forKeyPath: "transform.rotation.z")
         for (i, layer) in lit.enumerated() { layer.isHidden = i != position }
         CATransaction.commit()
         setAccessibilityValue(position)
@@ -101,7 +110,7 @@ final class Knob: NSControl, Explained {
 
     /// As the user does, telling the target.
     private func turn(to new: Int) {
-        let new = max(0, min(2, new))
+        let new = max(0, min(effects.count - 1, new))
         guard new != position else { return }
         position = new
         sendAction(action, to: target)
@@ -128,7 +137,7 @@ final class Knob: NSControl, Explained {
     /// In the units of the drawing, from the centre.
     private func place(_ event: NSEvent) -> NSPoint {
         let point = convert(event.locationInWindow, from: nil)
-        return NSPoint(x: point.x / scale - Self.centre.x, y: point.y / scale - Self.centre.y)
+        return NSPoint(x: point.x / scale - centre.x, y: point.y / scale - centre.y)
     }
 
     override func mouseDown(with event: NSEvent) { pressedAt = place(event) }
@@ -137,13 +146,13 @@ final class Knob: NSControl, Explained {
         let point = place(event)
         if let start = pressedAt, hypot(point.x - start.x, point.y - start.y) < 4 { return }
         pressedAt = nil
-        turn(to: 1 + Int((atan2(point.x, point.y) / Self.step).rounded()))
+        turn(to: effects.count / 2 + Int((atan2(point.x, point.y) / step).rounded()))
     }
 
     override func mouseUp(with event: NSEvent) {
         guard let point = pressedAt else { return }
-        let mark = Self.marks.firstIndex { hypot($0.x - Self.centre.x - point.x, $0.y - Self.centre.y - point.y) < 13 }
-        turn(to: mark ?? (position + 1) % 3)
+        let mark = marks.firstIndex { hypot($0.x - centre.x - point.x, $0.y - centre.y - point.y) < 8.5 }
+        turn(to: mark ?? (position + 1) % effects.count)
     }
 
     override func keyDown(with event: NSEvent) {
@@ -157,6 +166,6 @@ final class Knob: NSControl, Explained {
     override func accessibilityPerformIncrement() -> Bool { turn(to: position + 1); return true }
     override func accessibilityPerformDecrement() -> Bool { turn(to: position - 1); return true }
 
-    override var focusRingMaskBounds: NSRect { NSRect(x: (Self.centre.x - 42) * scale, y: (Self.centre.y - 42) * scale, width: 84 * scale, height: 84 * scale) }
+    override var focusRingMaskBounds: NSRect { NSRect(x: (centre.x - 21) * scale, y: (centre.y - 21) * scale, width: 42 * scale, height: 42 * scale) }
     override func drawFocusRingMask() { NSBezierPath(ovalIn: focusRingMaskBounds).fill() }
 }

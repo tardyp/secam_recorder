@@ -16,6 +16,8 @@ public final class Decoder {
     public var keepsStages = false
     /// May change from one frame to the next.
     public var filters: PictureFilters = []
+    /// Multiplies the colours, 1 leaving them as they are. May change from one frame to the next.
+    public var saturation: Float = 1
     private let restorer = PictureRestorer()
 
     public init() {
@@ -48,7 +50,7 @@ public final class Decoder {
         let colour = ColourFinish.run(freq: filters.contains(.halos) ? DeckBell.run(steady, dbParity: dbParity) : steady, dbParity: dbParity)
         let clean = ClickRepair.run(colour, re: carrier.re, im: carrier.im)
         let picture = restorer.run(luma: luma, colour: clean, dbParity: dbParity, phase: phase, filters: filters)
-        Compose.run(luma: picture.luma, clean: picture.colour, g: g, dbParity: dbParity, dst, dstStride)
+        Compose.run(luma: picture.luma, clean: picture.colour, g: g, dbParity: dbParity, saturation: saturation, dst, dstStride)
         if keepsStages {
             last = FrameStages(errors: errors, phase: phase, fieldLuma: lines.luma, cb: lines.cb, cr: lines.cr, luma: luma,
                                re: bell.re, im: bell.im, freq: freq, costs: costs, levels: levels, dbParity: dbParity, sign: sign,

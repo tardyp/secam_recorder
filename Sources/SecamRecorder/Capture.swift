@@ -28,6 +28,8 @@ final class Capture: NSObject {
 
     /// Applied to both the live and the recorded picture; safe to change while recording.
     var filters: PictureFilters = [] { didSet { let new = filters; queue.async { self.decoder.filters = new } } }
+    /// Multiplies the colours of both, 1 leaving them as they are; safe to change while recording.
+    var saturation: Float = 1 { didSet { let new = saturation; queue.async { self.decoder.saturation = new } } }
     /// Applies to both the live and the recorded sound; safe to change while recording.
     var isBoostOn = false { didSet { let on = isBoostOn; queue.async { self.loudness.isOn = on } } }
     var isSoundOn = true { didSet { let on = isSoundOn; queue.async { self.speaker.isOn = on } } }

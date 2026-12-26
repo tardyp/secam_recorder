@@ -26,6 +26,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         buildWindow()
         television.settings.onChange = { [capture, television] in
             capture.filters = $0.filters
+            capture.saturation = $0.saturation
             capture.isSoundOn = $0.isSoundOn
             capture.isBoostOn = $0.isBoostOn
             television.explain()
