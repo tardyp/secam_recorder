@@ -18,6 +18,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
     private var phase = Phase.idle { didSet { refresh() } }
     private var hasPlayed = false
     private var quitWhenSaved = false
+    private var clips = 0                       // played in a loop in test mode, 0 otherwise
+    private var clip = 0
     private var timer: Timer?
     private var activity: NSObjectProtocol?
 
@@ -35,7 +37,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         capture.onFrame = { [monitor = television.monitor] in monitor.show($0, at: $1) }
         capture.onState = { [weak self] in self?.changed($0) }
         capture.onRecordingFailed = { [weak self] in self?.saved($0, $1, interrupted: true) }
+        capture.onClip = { [weak self] in self?.clip = $0; self?.refresh() }
+        television.onTripleClick = { [weak self] in self?.toggleTest() }
         requestAccess(.video) { self.requestAccess(.audio) { self.capture.start() } }
+        refresh()
+    }
+
+    /// Plays the raw data of test_data in a loop, to try the settings without a tape.
+    private func toggleTest() {
+        guard phase == .idle else { return }
+        let found = clips == 0 ? RawClip.testData() : []
+        television.display.notice = clips > 0 ? nil : found.isEmpty ? "Mode test : rien à lire dans test_data/raw" : "Mode test : trois clics sur l'écran pour en sortir"
+        guard clips > 0 || !found.isEmpty else { return }
+        clips = found.count
+        clip = 0
+        capture.play(found)
         refresh()
     }
 
@@ -133,7 +149,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         case .noAdapter, .failed: television.display.notice = nil
         case .noPicture, .live: break
         }
-        if state == .live, !hasPlayed {
+        if state == .live, !hasPlayed, clips == 0 {
             hasPlayed = true
             if phase == .idle { television.display.notice = "Les réglages s'appliquent aussi à la vidéo enregistrée" }
         }
@@ -157,7 +173,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuItemValidation
         switch phase {
         case .recording: display.message = capture.recordedSeconds().map { "REC" + counter(Int($0)) } ?? "L'enregistrement démarrera dès la première image"
         case .saving: display.message = "Sauvegarde"
-        case .starting, .idle: display.message = state == .live ? "   " + counter(0) : advice
+        case .starting, .idle: display.message = clips > 0 ? "Test \(clip + 1)/\(clips)" : state == .live ? "   " + counter(0) : advice
         }
     }
 

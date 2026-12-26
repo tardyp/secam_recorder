@@ -182,6 +182,7 @@ L'application est créée dans `dist/`.
 | `Denoiser.swift` | réduction du souffle |
 | `Recording.swift` | écriture du fichier |
 | `RawRecording.swift` | écriture des données brutes |
+| `RawPlayer.swift` | lecture des données brutes, en mode test |
 | `MonitorView.swift` | aperçu en direct |
 | `Library.swift` | noms des fichiers |
 | `AppController.swift` | fenêtre et enregistrement |
@@ -193,6 +194,10 @@ L'application est créée dans `dist/`.
 Le téléviseur est dessiné dans `Resources/Television.svg`. Après une retouche, `swift scripts/render_television.swift` refait les images de `Resources/Television`.
 
 Le décodage SECAM est dans `Sources/SecamCore` : `Decoder.swift` enchaîne les étapes de `Stages.swift`, puis `Restoration.swift` réduit le bruit.
+
+### Essayer les réglages sans cassette
+
+Cliquez **trois fois sur l'écran** du téléviseur : l'application lit en boucle, avec le son, les dossiers de données brutes placés dans `test_data/raw/`, comme si l'adaptateur les envoyait. L'afficheur indique lequel, par exemple `TEST 3/9`. Toutes les commandes fonctionnent, même l'enregistrement. Trois autres clics ramènent à l'adaptateur. `test_data` est cherché dans les dossiers qui contiennent l'application : lancez donc celle de `dist/`.
 
 ### Tester le décodeur
 

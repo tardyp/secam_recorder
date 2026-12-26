@@ -26,6 +26,22 @@ struct Drawing {
     }
 }
 
+/// Over the picture. Three clicks call `onTripleClick`; the window can still be dragged by it, as by the cabinet.
+private final class Screen: NSView {
+    var onTripleClick: () -> Void = {}
+    private var pressed: NSEvent?
+
+    override var mouseDownCanMoveWindow: Bool { false }         // or the clicks would not come
+    override func mouseDown(with event: NSEvent) {
+        pressed = event
+        if event.clickCount == 3 { onTripleClick() }
+    }
+    override func mouseDragged(with event: NSEvent) {
+        if let start = pressed { window?.performDrag(with: start) }
+        pressed = nil
+    }
+}
+
 /// The set that fills the window: the picture on its tube, the controls, and the display that explains them.
 final class TelevisionView: NSView {
     let monitor = MonitorView(frame: .zero)
@@ -33,8 +49,13 @@ final class TelevisionView: NSView {
     let recordKey = Key("Enregistrer", at: Drawing.disabled.area, disabled: .disabled)
     let videosKey = Key("Mes vidéos", at: NSRect(x: 986, y: 360, width: 48, height: 158))
     let settings = Settings()
+    /// Three clicks on the picture.
+    var onTripleClick: () -> Void {
+        get { screen.onTripleClick }
+        set { screen.onTripleClick = newValue }
+    }
 
-    private let cabinet = NSView(), glass = NSView()
+    private let cabinet = NSView(), glass = NSView(), screen = Screen()
     private var places: [(view: NSView, area: NSRect)] = []
     private var pointed: Explained?
     private var focus: NSKeyValueObservation?, departure: NSObjectProtocol?
@@ -49,7 +70,7 @@ final class TelevisionView: NSView {
         }
         cabinet.layer!.contents = Drawing.cabinet.image
         monitor.layer!.mask = CAShapeLayer()
-        places = [(cabinet, Drawing.cabinet.area), (monitor, Drawing.picture), (glass, Drawing.dark.area), (display, LedDisplay.area)]
+        places = [(cabinet, Drawing.cabinet.area), (monitor, Drawing.picture), (glass, Drawing.dark.area), (screen, Drawing.dark.area), (display, LedDisplay.area)]
         let controls: [Explained] = [recordKey, videosKey] + settings.controls
         places += controls.map { ($0, $0.area) }
         for (view, _) in places { addSubview(view) }

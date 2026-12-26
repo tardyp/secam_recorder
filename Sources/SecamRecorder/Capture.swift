@@ -1,13 +1,15 @@
 import AVFoundation
 import SecamCore
 
-/// Runs the USB adapter, decodes every frame, and feeds the preview and the current recording.
+/// Runs the USB adapter, or plays raw data instead, decodes every frame, and feeds the preview and the current recording.
 final class Capture: NSObject {
     enum State: Equatable { case noAdapter, noPicture, live, failed(String) }
 
     /// Called on the main queue.
     var onState: (State) -> Void = { _ in }
     var onRecordingFailed: (Recording, Error?) -> Void = { _, _ in }
+    /// Which of the raw clips starts.
+    var onClip: (Int) -> Void = { _ in }
     /// Called on the capture queue.
     var onFrame: (CVPixelBuffer, CMTime) -> Void = { _, _ in }
 
@@ -15,6 +17,7 @@ final class Capture: NSObject {
     private let decoder = Decoder()
     private var session: AVCaptureSession?
     private var camera: AVCaptureDevice?
+    private var player: RawPlayer?      // instead of the adapter
     private var hasAudio = false
     private let speaker = Speaker()
     private var loudness = Loudness()
@@ -54,7 +57,30 @@ final class Capture: NSObject {
         }
     }
 
-    func start() { queue.async { if self.session == nil { self.open() } } }
+    func start() { queue.async { if self.session == nil, self.player == nil { self.open() } } }
+
+    /// Plays clips in a loop instead of the adapter, or goes back to it if there is none. Not to be called while recording.
+    func play(_ clips: [RawClip]) {
+        queue.async {
+            self.close()
+            guard !clips.isEmpty else { self.player = nil; return self.open() }
+            self.hasAudio = clips.contains { !$0.audio.isEmpty }
+            let player = RawPlayer(clips)
+            self.player = player
+            player.start { [weak self] player, event in
+                guard let self = self else { return false }
+                return self.queue.sync {
+                    guard self.player === player else { return false }
+                    switch event {
+                    case .clip(let number): DispatchQueue.main.async { self.onClip(number) }
+                    case .video(let pixels, let time): self.receive(pixels, at: time)
+                    case .sound(let buffer): self.receive(sound: buffer)
+                    }
+                    return true
+                }
+            }
+        }
+    }
 
     // MARK: Recording
 
@@ -159,26 +185,30 @@ extension Capture: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioD
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput buffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        guard output is AVCaptureVideoDataOutput else {
-            if keepsRaw, let sound = RawSound(buffer) {
-                recording?.raw?.append(audio: sound)
-                recentRawSound.append(sound)
-                if recentRawSound.count > 200 { recentRawSound.removeFirst() }
-            }
-            guard let (sound, samples) = loudness.process(buffer) else { return }
-            speaker.play(samples)
-            recording?.append(audio: sound)
-            recentSound.append(sound)
-            if recentSound.count > 200 { recentSound.removeFirst() }
-            return
+        guard output is AVCaptureVideoDataOutput else { return receive(sound: buffer) }
+        if let source = CMSampleBufferGetImageBuffer(buffer) { receive(source, at: CMSampleBufferGetPresentationTimeStamp(buffer)) }
+    }
+
+    private func receive(sound buffer: CMSampleBuffer) {
+        if keepsRaw, let sound = RawSound(buffer) {
+            recording?.raw?.append(audio: sound)
+            recentRawSound.append(sound)
+            if recentRawSound.count > 200 { recentRawSound.removeFirst() }
         }
-        guard let source = CMSampleBufferGetImageBuffer(buffer), let pool = pool else { return }
+        guard let (sound, samples) = loudness.process(buffer) else { return }
+        speaker.play(samples)
+        recording?.append(audio: sound)
+        recentSound.append(sound)
+        if recentSound.count > 200 { recentSound.removeFirst() }
+    }
+
+    private func receive(_ source: CVPixelBuffer, at time: CMTime) {
+        guard let pool = pool else { return }
         var made: CVPixelBuffer?
         CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
         guard let picture = made else { recording?.countDrop(); return }
 
         let isBlank = decode(source, into: picture)
-        let time = CMSampleBufferGetPresentationTimeStamp(buffer)
         if isBlank {
             if Date().timeIntervalSince(lastPicture) > 1 { set(.noPicture) }
         } else {
@@ -192,7 +222,7 @@ extension Capture: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioD
         onFrame(picture, time)
 
         // The chip occasionally fails to lock on to the signal until its stream is restarted.
-        if isBlank, recording?.start == nil, Date().timeIntervalSince(lastPicture) > 15 {
+        if isBlank, player == nil, recording?.start == nil, Date().timeIntervalSince(lastPicture) > 15 {
             queue.async { if self.recording?.start == nil { self.close(); self.open() } }
             lastPicture = Date()
         }
