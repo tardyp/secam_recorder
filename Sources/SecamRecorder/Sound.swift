@@ -94,6 +94,8 @@ final class Speaker {
     private let queue = DispatchQueue(label: "speaker", qos: .userInitiated)
     private let lock = NSLock()
     private var waiting = 0                 // bytes not played yet
+    private var progress = DispatchTime.now()   // when some were last played, or began to wait
+    private var spare: [AudioQueueBufferRef] = []
 
     // Used only from the queue. AVAudioEngine would be shorter, but raises exceptions, which Swift cannot catch, when the output does not run.
     private var output: AudioQueueRef?
@@ -112,30 +114,48 @@ final class Speaker {
     }
 
     func play(_ samples: UnsafeMutableBufferPointer<Float>) {
-        let sound = Data(buffer: samples)
+        let sound = Data(buffer: samples), now = DispatchTime.now()
+        lock.lock()
+        if waiting == 0 { progress = now }
         // The adapter and the Mac have separate clocks: skip a little rather than fall behind.
-        lock.lock(); let late = waiting > Self.bytesPerSecond / 8; if !late { waiting += sound.count }; lock.unlock()
+        let late = waiting > Self.bytesPerSecond / 8, isStuck = late && now >= progress + 3
+        if !late { waiting += sound.count }
+        if isStuck { progress = now }
+        lock.unlock()
+        if isStuck { queue.async { if DispatchTime.now() >= self.nextTry { self.halt() } } }     // the next sound starts it again
         if late { return }
         queue.async { if !self.enqueue(sound) { self.finished(sound.count) } }
     }
 
-    func stop() {
-        queue.async {
-            if let output = self.output { AudioQueueStop(output, true) }
-            self.isStarted = false
-        }
+    func stop() { queue.async { self.halt() } }
+
+    private func finished(_ bytes: Int, _ buffer: AudioQueueBufferRef? = nil) {
+        lock.lock(); defer { lock.unlock() }
+        waiting -= bytes
+        progress = .now()
+        if let buffer = buffer { spare.append(buffer) }
     }
 
-    private func finished(_ bytes: Int) { lock.lock(); waiting -= bytes; lock.unlock() }
+    private func halt() {
+        if let output = output { AudioQueueStop(output, true) }
+        isStarted = false
+        nextTry = .now()
+    }
 
     private func enqueue(_ sound: Data) -> Bool {
-        guard isStarted || start(), let output = output else { return false }
-        var made: AudioQueueBufferRef?
-        guard AudioQueueAllocateBuffer(output, UInt32(sound.count), &made) == noErr, let buffer = made else { return false }
+        guard isStarted || start(), let output = output, let buffer = buffer(output, sound.count) else { return false }
         sound.copyBytes(to: buffer.pointee.mAudioData.assumingMemoryBound(to: UInt8.self), count: sound.count)
         buffer.pointee.mAudioDataByteSize = UInt32(sound.count)
-        guard AudioQueueEnqueueBuffer(output, buffer, 0, nil) == noErr else { AudioQueueFreeBuffer(output, buffer); return false }
+        guard AudioQueueEnqueueBuffer(output, buffer, 0, nil) == noErr else { finished(0, buffer); return false }
         return true
+    }
+
+    /// They are used again, because they cannot be freed while the output runs.
+    private func buffer(_ output: AudioQueueRef, _ bytes: Int) -> AudioQueueBufferRef? {
+        lock.lock(); defer { lock.unlock() }
+        if let i = spare.firstIndex(where: { $0.pointee.mAudioDataBytesCapacity >= bytes }) { return spare.remove(at: i) }
+        var made: AudioQueueBufferRef?
+        return AudioQueueAllocateBuffer(output, UInt32(bytes), &made) == noErr ? made : nil
     }
 
     /// Tries once a second at most.
@@ -145,15 +165,13 @@ final class Speaker {
             var format = AudioStreamBasicDescription(
                 mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagsNativeFloatPacked,
                 mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
-            AudioQueueNewOutputWithDispatchQueue(&output, &format, 0, .global(qos: .userInitiated)) { [weak self] output, buffer in
-                let bytes = Int(buffer.pointee.mAudioDataByteSize)
-                AudioQueueFreeBuffer(output, buffer)
-                self?.finished(bytes)
+            AudioQueueNewOutputWithDispatchQueue(&output, &format, 0, .global(qos: .userInitiated)) { [weak self] _, buffer in
+                self?.finished(Int(buffer.pointee.mAudioDataByteSize), buffer)
             }
             if let output = output { AudioQueueSetParameter(output, kAudioQueueParam_Volume, volume) }
         }
         isStarted = output.map { AudioQueueStart($0, nil) == noErr } ?? false
-        if !isStarted { nextTry = .now() + 1 }
+        nextTry = .now() + 1
         return isStarted
     }
 }
