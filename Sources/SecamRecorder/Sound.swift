@@ -88,41 +88,72 @@ struct Loudness {
     }
 }
 
-/// Plays the processed sound live. Used only from the capture queue.
+/// Plays the processed sound live if the Mac can. Its output may fail, or take seconds to start: neither holds up the caller.
 final class Speaker {
-    private let engine = AVAudioEngine()
-    private let player = AVAudioPlayerNode()
-    private let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
+    private static let bytesPerSecond = 48000 * 8
+    private let queue = DispatchQueue(label: "speaker", qos: .userInitiated)
     private let lock = NSLock()
-    private var queued = 0   // frames waiting to be played
+    private var waiting = 0                 // bytes not played yet
 
-    var isOn = true { didSet { player.volume = isOn ? 1 : 0 } }
+    // Used only from the queue. AVAudioEngine would be shorter, but raises exceptions, which Swift cannot catch, when the output does not run.
+    private var output: AudioQueueRef?
+    private var isStarted = false
+    private var nextTry = DispatchTime.now()
+    private var volume: Float = 1
 
-    init() {
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: format)
+    var isOn = true {
+        didSet {
+            let volume: Float = isOn ? 1 : 0
+            queue.async {
+                self.volume = volume
+                if let output = self.output { AudioQueueSetParameter(output, kAudioQueueParam_Volume, volume) }
+            }
+        }
     }
 
     func play(_ samples: UnsafeMutableBufferPointer<Float>) {
-        if !engine.isRunning {   // first sound, or the output device changed
-            guard (try? engine.start()) != nil else { return }
-            player.play()
-        }
-        let frames = samples.count / 2
-        lock.lock(); let late = queued > 48000 / 8; if !late { queued += frames }; lock.unlock()
+        let sound = Data(buffer: samples)
         // The adapter and the Mac have separate clocks: skip a little rather than fall behind.
+        lock.lock(); let late = waiting > Self.bytesPerSecond / 8; if !late { waiting += sound.count }; lock.unlock()
         if late { return }
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)) else { return }
-        buffer.frameLength = AVAudioFrameCount(frames)
-        for i in 0..<frames {
-            buffer.floatChannelData![0][i] = samples[2 * i]
-            buffer.floatChannelData![1][i] = samples[2 * i + 1]
-        }
-        player.scheduleBuffer(buffer) { [weak self] in
-            guard let self = self else { return }
-            self.lock.lock(); self.queued -= frames; self.lock.unlock()
+        queue.async { if !self.enqueue(sound) { self.finished(sound.count) } }
+    }
+
+    func stop() {
+        queue.async {
+            if let output = self.output { AudioQueueStop(output, true) }
+            self.isStarted = false
         }
     }
 
-    func stop() { player.stop(); engine.stop() }
+    private func finished(_ bytes: Int) { lock.lock(); waiting -= bytes; lock.unlock() }
+
+    private func enqueue(_ sound: Data) -> Bool {
+        guard isStarted || start(), let output = output else { return false }
+        var made: AudioQueueBufferRef?
+        guard AudioQueueAllocateBuffer(output, UInt32(sound.count), &made) == noErr, let buffer = made else { return false }
+        sound.copyBytes(to: buffer.pointee.mAudioData.assumingMemoryBound(to: UInt8.self), count: sound.count)
+        buffer.pointee.mAudioDataByteSize = UInt32(sound.count)
+        guard AudioQueueEnqueueBuffer(output, buffer, 0, nil) == noErr else { AudioQueueFreeBuffer(output, buffer); return false }
+        return true
+    }
+
+    /// Tries once a second at most.
+    private func start() -> Bool {
+        guard DispatchTime.now() >= nextTry else { return false }
+        if output == nil {
+            var format = AudioStreamBasicDescription(
+                mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagsNativeFloatPacked,
+                mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
+            AudioQueueNewOutputWithDispatchQueue(&output, &format, 0, .global(qos: .userInitiated)) { [weak self] output, buffer in
+                let bytes = Int(buffer.pointee.mAudioDataByteSize)
+                AudioQueueFreeBuffer(output, buffer)
+                self?.finished(bytes)
+            }
+            if let output = output { AudioQueueSetParameter(output, kAudioQueueParam_Volume, volume) }
+        }
+        isStarted = output.map { AudioQueueStart($0, nil) == noErr } ?? false
+        if !isStarted { nextTry = .now() + 1 }
+        return isStarted
+    }
 }
