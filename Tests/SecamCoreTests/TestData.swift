@@ -1,12 +1,27 @@
+import SecamCore
 import XCTest
 
-/// The folder filled by scripts/testdata/all.sh, or `SECAM_TEST_DATA`.
+/// The folder filled by scripts/testdata, or `SECAM_TEST_DATA`.
 enum TestData {
-    static let root: URL = {
-        if let path = ProcessInfo.processInfo.environment["SECAM_TEST_DATA"] { return URL(fileURLWithPath: path) }
-        return URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("test_data")
-    }()
+    private static let chosen = ProcessInfo.processInfo.environment["SECAM_TEST_DATA"].map { URL(fileURLWithPath: $0) }
+    static let root = chosen ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("test_data")
+
+    /// Folders of scripts/testdata/fetch_vectors.sh. Without them the test is skipped, but fails if `SECAM_TEST_DATA` promised them.
+    static func vectors(_ prefix: String = "") throws -> [URL] {
+        let vectors = root.appendingPathComponent("vectors")
+        if chosen == nil, !FileManager.default.fileExists(atPath: vectors.path) { throw XCTSkip("run scripts/testdata/fetch_vectors.sh") }
+        let found = try folders(in: vectors, prefix: prefix)
+        XCTAssertFalse(found.isEmpty, "no \(prefix)* in \(vectors.path)")
+        return found
+    }
+
+    /// The 720x576 4:2:2 frames of a file.
+    static func pictures(_ url: URL) throws -> [[UInt8]] {
+        let data = try Data(contentsOf: url), size = 2 * Decoder.width * Decoder.rows
+        XCTAssert(!data.isEmpty && data.count % size == 0, "\(url.path) is incomplete")
+        return (0..<data.count / size).map { [UInt8](data[$0 * size..<($0 + 1) * size]) }
+    }
 
     static func folders(in folder: URL, prefix: String) throws -> [URL] {
         try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)

@@ -201,14 +201,23 @@ Cliquez **trois fois sur l'écran** du téléviseur : l'application lit en boucl
 
 ### Tester le décodeur
 
-Les données de test ne sont pas dans le dépôt. Ce script remplit `test_data/` à partir d'une mire synthétique et de trois captures RF de cassettes françaises publiées sur archive.org (Mac Apple Silicon, [uv](https://docs.astral.sh/uv/) et ffmpeg requis ; plusieurs gigaoctets à télécharger, environ 20 Go sur le disque) :
+```sh
+./scripts/testdata/fetch_vectors.sh
+swift test -c release
+./scripts/bench.sh
+```
+
+Le premier script télécharge 60 Mo dans `test_data/vectors/` : quatre courts extraits de vraies cassettes, sans le son, et une mire synthétique, avec les images attendues. Les tests décodent ces extraits et comparent. D'un processeur à l'autre, quelques octets par million peuvent différer d'un niveau, pas plus. `bench.sh` mesure la durée du décodage et la compare à la dernière version publiée.
+
+GitHub fait la même chose à chaque envoi, sur un Mac Intel et sur un Mac Apple Silicon ; sur Intel, les tests passent aussi sans AVX2, comme sur les plus vieux Mac. Les durées sont dans le résumé de chaque exécution, sur la page [Actions](https://github.com/tardyp/secam_recorder/actions).
+
+Pour comparer aussi chaque étape du décodeur, ce script remplit le reste de `test_data/` à partir de la mire et de trois captures RF de cassettes françaises publiées sur archive.org (Mac Apple Silicon, [uv](https://docs.astral.sh/uv/) et ffmpeg requis ; plusieurs gigaoctets à télécharger, environ 20 Go sur le disque) :
 
 ```sh
 ./scripts/testdata/all.sh
-swift test -c release
 ```
 
-Les tests comparent chaque étape du décodeur à l'instantané enregistré dans `test_data/snapshots/` ; sans données, ils sont ignorés. Chaque instantané contient les tableaux (`.npy`), les paramètres (`meta.json`) et une image à regarder (`preview.png`). Après un changement voulu du résultat, enregistrez-les de nouveau avec `scripts/testdata/make_snapshots.sh`.
+Les résultats de chaque étape sont enregistrés dans `test_data/snapshots/` ; sans eux, ce test est ignoré. Chaque instantané contient les tableaux (`.npy`), les paramètres (`meta.json`) et une image à regarder (`preview.png`). Après un changement voulu du résultat, enregistrez-les de nouveau avec `scripts/testdata/make_snapshots.sh`, et les extraits avec `scripts/testdata/pack_vectors.sh`.
 
 Pour ajouter vos propres données brutes : `scripts/testdata/import_raw.py <dossier> --name <nom>`, puis de nouveau `all.sh`. Il faut au moins 82 images, soit un peu plus de 3 secondes. `scripts/research/` sert à mesurer le bruit et à essayer d'autres traitements (voir `IDEAS.md`).
 

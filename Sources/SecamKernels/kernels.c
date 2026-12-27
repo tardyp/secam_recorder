@@ -15,8 +15,8 @@ typedef uint8_t Bytes __attribute__((ext_vector_type(8), aligned(1), may_alias))
 #define MIN(a, b) SELECT((a) < (b), a, b)
 #define MAX(a, b) SELECT((a) > (b), a, b)
 
-/// Defines `name` from `name_body`, compiled for each instruction set.
-#if defined(__x86_64__)
+/// Defines `name` from `name_body`, compiled for each instruction set. SECAM_NO_AVX2 makes a recent Intel processor work like an old one, for tests.
+#if defined(__x86_64__) && !defined(SECAM_NO_AVX2)
 #define KERNEL(result, name, parameters, arguments) \
     __attribute__((target("avx2"))) static result name##_avx2 parameters { return name##_body arguments; } \
     result name parameters { return __builtin_cpu_supports("avx2") ? name##_avx2 arguments : name##_body arguments; }
