@@ -121,7 +121,7 @@ Avant cela, le réglage **Anti-halos** corrige un défaut de lecture. Un magnét
 
 **7. Recomposer.** Comme dans un téléviseur SECAM, chaque ligne reprend la composante manquante de ses voisines. La luminance est filtrée au-dessus de 3,4 MHz pour retirer le reste de sous-porteuse. Le bouton **Couleur** multiplie les deux composantes par un même nombre ; une couleur déjà vive s'arrête à la limite permise sans changer de teinte.
 
-Le décodage dispose de 40 ms par image. Sur un Mac Apple Silicon (M1), il prend environ 2 ms, et moins de 4 ms avec tous les réglages de l'image. Sur un Mac Intel de 2018 (Core i7 à 3,2 GHz), il prend 3 ms, et 6 ms avec tous les réglages. Les Mac Intel plus anciens sont plus lents ; cette version n'y a pas encore été chronométrée.
+Le décodage dispose de 40 ms par image. Sur un Mac Apple Silicon (M1), il prend environ 2 ms, et moins de 4 ms avec tous les réglages de l'image. Sur un Mac Intel de 2018 (Core i7 à 3,2 GHz, machine partagée de GitHub), il prend 3 à 4 ms, et 6 à 8 ms avec tous les réglages. Les Mac Intel plus anciens sont plus lents ; cette version n'y a pas encore été chronométrée.
 
 ### Le son
 
