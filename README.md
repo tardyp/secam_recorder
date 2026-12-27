@@ -121,7 +121,7 @@ Avant cela, le réglage **Anti-halos** corrige un défaut de lecture. Un magnét
 
 **7. Recomposer.** Comme dans un téléviseur SECAM, chaque ligne reprend la composante manquante de ses voisines. La luminance est filtrée au-dessus de 3,4 MHz pour retirer le reste de sous-porteuse. Le bouton **Couleur** multiplie les deux composantes par un même nombre ; une couleur déjà vive s'arrête à la limite permise sans changer de teinte.
 
-Sur un Mac Apple Silicon (M1), le décodage prend environ 2 ms par image, pour 40 ms disponibles, et moins de 4 ms avec tous les réglages de l'image. Les anciens Mac Intel sont plus lents ; cette version n'y a pas encore été chronométrée.
+Le décodage dispose de 40 ms par image. Sur un Mac Apple Silicon (M1), il prend environ 2 ms, et moins de 4 ms avec tous les réglages de l'image. Sur un Mac Intel de 2018 (Core i7 à 3,2 GHz), il prend 3 ms, et 6 ms avec tous les réglages. Les Mac Intel plus anciens sont plus lents ; cette version n'y a pas encore été chronométrée.
 
 ### Le son
 
@@ -207,9 +207,11 @@ swift test -c release
 ./scripts/bench.sh
 ```
 
-Le premier script télécharge 60 Mo dans `test_data/vectors/` : quatre courts extraits de vraies cassettes, sans le son, et une mire synthétique, avec les images attendues. Les tests décodent ces extraits et comparent. D'un processeur à l'autre, quelques octets par million peuvent différer d'un niveau, pas plus. `bench.sh` mesure la durée du décodage et la compare à la dernière version publiée.
+Le premier script télécharge 60 Mo dans `test_data/vectors/` : quatre courts extraits de vraies cassettes, sans le son, et une mire synthétique, avec les images attendues. Les tests décodent ces extraits et comparent. D'un processeur à l'autre, quelques octets par million peuvent différer d'un niveau, pas plus. `bench.sh` mesure la durée du décodage et la compare à celles de la dernière version publiée et du commit précédent.
 
-GitHub fait la même chose à chaque envoi, sur un Mac Intel et sur un Mac Apple Silicon ; sur Intel, les tests passent aussi sans AVX2, comme sur les plus vieux Mac. Les durées sont dans le résumé de chaque exécution, sur la page [Actions](https://github.com/tardyp/secam_recorder/actions).
+GitHub fait la même chose à chaque envoi, sur un Mac Intel et sur un Mac Apple Silicon ; sur Intel, les tests passent aussi sans AVX2 dans les boucles en C, à peu près comme sur les plus vieux Mac. Les durées sont dans le résumé de chaque exécution, sur la page [Actions](https://github.com/tardyp/secam_recorder/actions).
+
+Après un changement voulu du résultat, `scripts/testdata/pack_vectors.sh` enregistre de nouveau les images attendues et prépare l'archive, à publier sous un nouveau nom ; mettez ensuite à jour l'adresse et l'empreinte dans `fetch_vectors.sh`.
 
 Pour comparer aussi chaque étape du décodeur, ce script remplit le reste de `test_data/` à partir de la mire et de trois captures RF de cassettes françaises publiées sur archive.org (Mac Apple Silicon, [uv](https://docs.astral.sh/uv/) et ffmpeg requis ; plusieurs gigaoctets à télécharger, environ 20 Go sur le disque) :
 
@@ -217,7 +219,7 @@ Pour comparer aussi chaque étape du décodeur, ce script remplit le reste de `t
 ./scripts/testdata/all.sh
 ```
 
-Les résultats de chaque étape sont enregistrés dans `test_data/snapshots/` ; sans eux, ce test est ignoré. Chaque instantané contient les tableaux (`.npy`), les paramètres (`meta.json`) et une image à regarder (`preview.png`). Après un changement voulu du résultat, enregistrez-les de nouveau avec `scripts/testdata/make_snapshots.sh`, et les extraits avec `scripts/testdata/pack_vectors.sh`.
+Les résultats de chaque étape sont enregistrés dans `test_data/snapshots/` ; sans eux, ce test est ignoré. Chaque instantané contient les tableaux (`.npy`), les paramètres (`meta.json`) et une image à regarder (`preview.png`). Après un changement voulu du résultat, enregistrez-les aussi de nouveau, avec `scripts/testdata/make_snapshots.sh`.
 
 Pour ajouter vos propres données brutes : `scripts/testdata/import_raw.py <dossier> --name <nom>`, puis de nouveau `all.sh`. Il faut au moins 82 images, soit un peu plus de 3 secondes. `scripts/research/` sert à mesurer le bruit et à essayer d'autres traitements (voir `IDEAS.md`).
 

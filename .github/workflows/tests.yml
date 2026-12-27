@@ -25,9 +25,9 @@ jobs:
     env:
       SECAM_TEST_DATA: ${{ github.workspace }}/test_data   # makes missing clips a failure
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          fetch-depth: 0   # bench.sh builds the last release
+          fetch-depth: 0   # bench.sh builds the last release and the previous commit
       - name: Fetch test clips
         run: scripts/testdata/fetch_vectors.sh
       - name: Describe the machine
